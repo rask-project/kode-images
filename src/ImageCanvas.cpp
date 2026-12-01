@@ -18,7 +18,7 @@ void ImageCanvas::setEditor(ImageEditor *editor)
     disconnect(m_changed);
     m_editor = editor;
     if (editor != nullptr) {
-        m_changed = connect(editor, &ImageEditor::imageChanged, this, &ImageCanvas::imageChanged);
+        m_changed = connect(editor, &ImageEditor::shownChanged, this, &ImageCanvas::imageChanged);
     }
     emit editorChanged();
     imageChanged();
@@ -45,7 +45,7 @@ void ImageCanvas::imageChanged()
 QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData * /*data*/)
 {
     const QImage none;
-    const QImage &image{m_editor.isNull() ? none : m_editor->image()};
+    const QImage &image{m_editor.isNull() ? none : m_editor->shown()};
     if (image.isNull() || width() <= 0 || height() <= 0) {
         // The old node goes with its texture.
         const std::unique_ptr<QSGNode> gone{old};

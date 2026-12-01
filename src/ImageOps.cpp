@@ -1,5 +1,7 @@
 #include "ImageOps.h"
 
+#include "ImageTools.h"
+
 #include <QBuffer>
 #include <QImageReader>
 #include <QImageWriter>
@@ -18,7 +20,6 @@ namespace
 
 // Megabytes Qt may allocate for one image (its default is 256).
 constexpr qint32 allocationLimit{1024};
-constexpr qint32 jpegQuality{92};
 
 } // namespace
 
@@ -30,14 +31,19 @@ std::expected<Decoded, QString> decode(const QByteArray &bytes)
     QImageReader reader{&buffer};
     reader.setAutoTransform(true);
     reader.setAllocationLimit(allocationLimit);
-    Decoded decoded{.image = {}, .format = reader.format(), .frames = std::max(1, reader.imageCount())};
+    Decoded decoded{
+        .image = {},
+        .format = reader.format(),
+        .frames = std::max(1, reader.imageCount()),
+        .metadata = hasMetadata(bytes),
+    };
     if (!reader.read(&decoded.image)) {
         return std::unexpected{reader.errorString()};
     }
     return decoded;
 }
 
-std::expected<QByteArray, QString> encode(const QImage &image, const QByteArray &format)
+std::expected<QByteArray, QString> encode(const QImage &image, const QByteArray &format, qint32 quality)
 {
     // Not asked of QImageWriter: one made for a format it lacks breaks the process.
     if (!canWrite(format)) {
@@ -56,7 +62,7 @@ std::expected<QByteArray, QString> encode(const QImage &image, const QByteArray 
     buffer.open(QIODevice::WriteOnly);
     QImageWriter writer{&buffer, format};
     if (format == "jpeg" || format == "webp" || format == "heic") {
-        writer.setQuality(jpegQuality);
+        writer.setQuality(quality);
     }
     if (!writer.write(written)) {
         return std::unexpected{writer.errorString()};
@@ -138,6 +144,11 @@ void History::push(QImage image)
         --m_index;
         m_saved = m_saved > 0 ? m_saved - 1 : -1;
     }
+}
+
+const QImage *History::saved() const
+{
+    return m_saved >= 0 ? &m_states.at(m_saved) : nullptr;
 }
 
 const QImage &History::current() const

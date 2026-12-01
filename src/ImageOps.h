@@ -19,12 +19,14 @@ struct Decoded {
     QByteArray format;
     // More than one: animated; the first is shown.
     qint64 frames{1};
+    // EXIF or XMP, which saving leaves out.
+    bool metadata{false};
 };
 
 // `bytes` decoded (its EXIF orientation applied); why not.
 [[nodiscard]] std::expected<Decoded, QString> decode(const QByteArray &bytes);
 // `image` in `format` (a JPEG's transparency over white); why not.
-[[nodiscard]] std::expected<QByteArray, QString> encode(const QImage &image, const QByteArray &format);
+[[nodiscard]] std::expected<QByteArray, QString> encode(const QImage &image, const QByteArray &format, qint32 quality = 92);
 // Qt's name of the format a file's extension asks for ("jpg": "jpeg").
 [[nodiscard]] QByteArray formatFor(const QString &fileName);
 // Kode can write it back (not SVG, GIF…).
@@ -54,6 +56,8 @@ public:
     // Back to what was saved (or read), as one more step.
     void revert();
     [[nodiscard]] bool modified() const noexcept { return m_index != m_saved; }
+    // What was saved (or read); null once dropped past the budget.
+    [[nodiscard]] const QImage *saved() const;
     void markSaved() noexcept { m_saved = m_index; }
 
 private:

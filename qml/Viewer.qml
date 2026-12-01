@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Effects
 import QtQuick.Layouts
 
@@ -12,24 +11,32 @@ import Rask.Platform
 
 // An image in a split, instead of the system's app: fit to the split or
 // zoomed (View's Bigger/Smaller/Actual Size, ⌘scroll, a pinch, a double
-// click), over a checkerboard where it is transparent; rotated, flipped,
-// cropped, resized and adjusted, each one undo step (Kode's Undo), saved
-// with Kode's Save or exported to another format.
+// click), over a checkerboard where it is transparent, an animation played.
+// The tools: rotate, flip, straighten, crop, resize, margins and trim,
+// adjustments, marks, parts hidden, a color picked; each one undo step
+// (Kode's Undo), saved with Kode's Save or exported (icons too).
 FocusScope {
     id: root
 
     // Kode's: the file, and its saving, undo and zoom.
     property ViewerRef viewer
-    // "", "crop" or "adjust".
+    // "", "crop", "straighten", "adjust", "markup", "redact" or "pick".
     property string tool: ""
     property bool fitting: true
     property real zoom: 1
+    property real angle: 0
+    property bool pixelate: true
+    // The eyedropper's: the last color copied, and what the pointer is on.
+    property color picked: "transparent"
+    property color hovered: "transparent"
 
     readonly property real margin: 24
     readonly property size imageSize: imageEditor.size
     readonly property real fitZoom: imageSize.width > 0 && imageSize.height > 0 ? Math.min(1, (flick.width - 2 * margin) / imageSize.width, (flick.height - 2 * margin) / imageSize.height) : 1
     readonly property real shownZoom: fitting ? Math.max(fitZoom, 0.01) : zoom
     readonly property list<real> steps: [0.05, 0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32]
+    // The tools whose bar takes the place of the editing buttons.
+    readonly property bool modal: tool === "crop" || tool === "straighten" || tool === "markup" || tool === "redact" || tool === "pick"
 
     // `step`: 1 the next zoom step, -1 the one before, 0 the image's own size (1:1).
     function zoomBy(step: int) {
@@ -63,24 +70,45 @@ FocusScope {
         flick.contentY = 0;
     }
 
-    function startCrop() {
-        tool = "crop";
-        cropRatio.currentIndex = 0;
-        crop.reset();
+    // Another tool, or none: what the one left had pending is dropped.
+    function use(name: string) {
+        markup.clear();
+        adjust.reset();
+        angle = 0;
+        tool = tool === name ? "" : name;
+        if (tool === "crop") {
+            cropRatio.currentIndex = 0;
+            crop.reset();
+        }
+        root.forceActiveFocus();
     }
 
-    function applyCrop() {
-        imageEditor.crop(crop.area);
-        tool = "";
+    // The tool's work, made (Return).
+    function finish() {
+        if (tool === "crop")
+            imageEditor.crop(crop.area);
+        else if (tool === "straighten")
+            imageEditor.straighten(angle);
+        else if (tool === "markup") {
+            markup.commitText();
+            imageEditor.annotate(markup.marks);
+        } else if (tool === "adjust") {
+            applyAdjustments();
+            return;
+        }
+        use("");
     }
 
     // The adjustments as the effect shows them, at the image's size, into the image.
     function applyAdjustments() {
         effect.grabToImage(result => {
             imageEditor.replace(result.image);
-            adjust.reset();
-            root.tool = "";
+            root.use("");
         });
+    }
+
+    function notify(text: string) {
+        notice.text = text;
     }
 
     function sizeText(bytes: real): string {
@@ -92,21 +120,20 @@ FocusScope {
     }
 
     focus: true
-    Keys.onEscapePressed: tool = ""
-    Keys.onReturnPressed: {
-        if (tool === "crop")
-            applyCrop();
-    }
+    Keys.onEscapePressed: use("")
+    Keys.onReturnPressed: finish()
+    Keys.onEnterPressed: finish()
 
     ImageEditor {
         id: imageEditor
 
         url: root.viewer ? root.viewer.url : ""
+        playing: root.visible
         onSaved: error => {
             if (root.viewer)
                 root.viewer.saveFinished(error);
         }
-        onExported: error => exportError.text = error
+        onExported: error => root.notify(error !== "" ? error : qsTr("Exported."))
         onImageChanged: {
             if (root.tool === "crop")
                 crop.reset();
@@ -119,16 +146,17 @@ FocusScope {
         value: imageEditor.modified
         when: root.viewer !== null
     }
+    // Undo takes back a mark while marking up; the image's steps while no tool holds work of its own.
     Binding {
         target: root.viewer
         property: "canUndo"
-        value: imageEditor.canUndo && root.tool === ""
+        value: root.tool === "markup" ? markup.marks.length > 0 : imageEditor.canUndo && (root.tool === "" || root.tool === "redact" || root.tool === "pick")
         when: root.viewer !== null
     }
     Binding {
         target: root.viewer
         property: "canRedo"
-        value: imageEditor.canRedo && root.tool === ""
+        value: imageEditor.canRedo && (root.tool === "" || root.tool === "redact" || root.tool === "pick")
         when: root.viewer !== null
     }
     Connections {
@@ -138,7 +166,10 @@ FocusScope {
             imageEditor.save();
         }
         function onUndoRequested() {
-            imageEditor.undo();
+            if (root.tool === "markup")
+                markup.undo();
+            else
+                imageEditor.undo();
         }
         function onRedoRequested() {
             imageEditor.redo();
@@ -148,7 +179,17 @@ FocusScope {
         }
     }
 
-    // The tools: what is done to the image, then how it is shown.
+    component Divider: BarSeparator {
+        Layout.leftMargin: 4
+        Layout.rightMargin: 4
+    }
+    component ToolLabel: Label {
+        Layout.leftMargin: 4
+        Layout.rightMargin: 4
+        font.bold: true
+    }
+
+    // The tools: what is done to the image, or the options of the tool in use; then how it is shown.
     Rectangle {
         id: bar
 
@@ -170,9 +211,8 @@ FocusScope {
             anchors.rightMargin: 8
             spacing: 2
 
-            // Editing: its buttons give way to the crop's while cropping.
             RowLayout {
-                visible: root.tool !== "crop" && imageEditor.status === ImageEditor.Ready
+                visible: !root.modal && imageEditor.status === ImageEditor.Ready
                 spacing: 2
 
                 BarButton {
@@ -195,14 +235,16 @@ FocusScope {
                     toolTip: qsTr("Flip Vertically")
                     onClicked: imageEditor.flip(false)
                 }
-                BarSeparator {
-                    Layout.leftMargin: 4
-                    Layout.rightMargin: 4
+                BarButton {
+                    icon.name: "level"
+                    toolTip: qsTr("Straighten")
+                    onClicked: root.use("straighten")
                 }
+                Divider {}
                 BarButton {
                     icon.name: "crop"
                     toolTip: qsTr("Crop")
-                    onClicked: root.startCrop()
+                    onClicked: root.use("crop")
                 }
                 BarButton {
                     id: resizeButton
@@ -212,15 +254,41 @@ FocusScope {
                     onClicked: resizePopup.open()
                 }
                 BarButton {
+                    id: canvasButton
+
+                    icon.name: "square.dashed"
+                    toolTip: qsTr("Canvas: Margins, Trim")
+                    onClicked: canvasPopup.open()
+                }
+                Divider {}
+                BarButton {
                     icon.name: "slider.horizontal.3"
                     toolTip: qsTr("Adjust")
                     checkable: true
                     checked: root.tool === "adjust"
-                    onClicked: root.tool = root.tool === "adjust" ? "" : "adjust"
+                    onClicked: root.use("adjust")
                 }
-                BarSeparator {
-                    Layout.leftMargin: 4
-                    Layout.rightMargin: 4
+                BarButton {
+                    icon.name: "pencil.tip.crop.circle"
+                    toolTip: qsTr("Markup")
+                    onClicked: root.use("markup")
+                }
+                BarButton {
+                    icon.name: "eye.slash"
+                    toolTip: qsTr("Hide a Part: Pixelate, Black Box")
+                    onClicked: root.use("redact")
+                }
+                BarButton {
+                    icon.name: "eyedropper"
+                    toolTip: qsTr("Pick a Color")
+                    onClicked: root.use("pick")
+                }
+                Divider {}
+                BarButton {
+                    icon.name: "circle.lefthalf.filled"
+                    toolTip: qsTr("Compare with Saved (hold)")
+                    available: imageEditor.modified
+                    onPressedChanged: imageEditor.comparing = pressed && imageEditor.modified
                 }
                 BarButton {
                     icon.name: "arrow.uturn.backward.circle"
@@ -232,20 +300,21 @@ FocusScope {
                     }
                 }
                 BarButton {
+                    id: exportButton
+
                     icon.name: "square.and.arrow.up"
                     toolTip: qsTr("Export…")
-                    onClicked: exportDialog.open()
+                    onClicked: exportPopup.open()
                 }
             }
 
-            // Cropping: the shape, then done or not.
+            // Crop: the shape, then done or not.
             RowLayout {
                 visible: root.tool === "crop"
                 spacing: 6
 
-                Label {
+                ToolLabel {
                     text: qsTr("Crop")
-                    font.bold: true
                 }
                 ComboBox {
                     id: cropRatio
@@ -256,35 +325,243 @@ FocusScope {
                     focusPolicy: Qt.NoFocus
                     model: [qsTr("Free"), qsTr("Original"), qsTr("Square"), qsTr("4:3"), qsTr("3:2"), qsTr("16:9"), qsTr("3:4"), qsTr("9:16")]
                 }
+            }
+
+            // Straighten: the angle, the part kept outlined.
+            RowLayout {
+                visible: root.tool === "straighten"
+                spacing: 6
+
+                ToolLabel {
+                    text: qsTr("Straighten")
+                }
+                Slider {
+                    Layout.preferredWidth: 220
+                    from: -45
+                    to: 45
+                    stepSize: 0.1
+                    value: root.angle
+                    onMoved: root.angle = value
+                }
+                Label {
+                    Layout.preferredWidth: 48
+                    text: qsTr("%1°").arg(root.angle.toFixed(1))
+                    font.features: {
+                        "tnum": 1
+                    }
+
+                    TapHandler {
+                        onTapped: root.angle = 0
+                    }
+                }
+            }
+
+            // Hiding: how, by dragging over it.
+            RowLayout {
+                visible: root.tool === "redact"
+                spacing: 6
+
+                ToolLabel {
+                    text: qsTr("Hide a Part")
+                }
+                SegmentedControl {
+                    segments: [qsTr("Pixelate"), qsTr("Black Box")]
+                    currentIndex: root.pixelate ? 0 : 1
+                    onActivated: index => root.pixelate = index === 0
+                }
+                Label {
+                    Layout.leftMargin: 6
+                    text: qsTr("Drag over what to hide.")
+                    color: SystemColors.secondaryLabel
+                }
+            }
+
+            // Markup: the mark, its color and width.
+            RowLayout {
+                visible: root.tool === "markup"
+                spacing: 2
+
+                ToolLabel {
+                    text: qsTr("Markup")
+                }
+                Repeater {
+                    model: [
+                        {
+                            kind: "arrow",
+                            icon: "arrow.up.right",
+                            title: qsTr("Arrow")
+                        },
+                        {
+                            kind: "box",
+                            icon: "rectangle",
+                            title: qsTr("Box")
+                        },
+                        {
+                            kind: "ellipse",
+                            icon: "circle",
+                            title: qsTr("Ellipse")
+                        },
+                        {
+                            kind: "highlight",
+                            icon: "highlighter",
+                            title: qsTr("Highlight")
+                        },
+                        {
+                            kind: "text",
+                            icon: "textformat",
+                            title: qsTr("Text")
+                        }
+                    ]
+
+                    delegate: BarButton {
+                        required property var modelData
+
+                        icon.name: modelData.icon
+                        toolTip: modelData.title
+                        checkable: true
+                        checked: markup.kind === modelData.kind
+                        onClicked: {
+                            markup.commitText();
+                            markup.kind = modelData.kind;
+                        }
+                    }
+                }
+                Divider {}
+                Repeater {
+                    model: ["#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#000000", "#ffffff"]
+
+                    delegate: AbstractButton {
+                        id: colorButton
+
+                        required property color modelData
+
+                        implicitWidth: 22
+                        implicitHeight: 22
+                        focusPolicy: Qt.NoFocus
+                        onClicked: markup.color = modelData
+
+                        background: Rectangle {
+                            anchors.centerIn: parent
+                            width: 16
+                            height: 16
+                            radius: 8
+                            color: colorButton.modelData
+                            border.width: Qt.colorEqual(markup.color, colorButton.modelData) ? 2 : 1
+                            border.color: Qt.colorEqual(markup.color, colorButton.modelData) ? SystemColors.controlAccent : Qt.alpha(SystemColors.label, 0.3)
+                        }
+                    }
+                }
+                Divider {}
+                ComboBox {
+                    readonly property list<real> widths: [2, 4, 8, 16]
+
+                    implicitWidth: 96
+                    focusPolicy: Qt.NoFocus
+                    // Relative to the image: a thin line stays visible on a large photo.
+                    model: [qsTr("Thin"), qsTr("Medium"), qsTr("Thick"), qsTr("Heavy")]
+                    currentIndex: 1
+                    onCurrentIndexChanged: markup.size = Math.max(1, widths[currentIndex] * Math.max(1, Math.max(root.imageSize.width, root.imageSize.height) / 1200))
+                    Component.onCompleted: markup.size = Math.max(1, widths[currentIndex] * Math.max(1, Math.max(root.imageSize.width, root.imageSize.height) / 1200))
+                }
+            }
+
+            // The eyedropper: the color under the pointer; a click copies it.
+            RowLayout {
+                visible: root.tool === "pick"
+                spacing: 6
+
+                ToolLabel {
+                    text: qsTr("Pick a Color")
+                }
+                Rectangle {
+                    implicitWidth: 18
+                    implicitHeight: 18
+                    radius: 4
+                    color: root.hovered
+                    border.color: Qt.alpha(SystemColors.label, 0.3)
+                }
+                Label {
+                    text: root.hovered.a > 0 ? root.hovered.toString().toUpperCase() : qsTr("Click to copy a color.")
+                    font.family: "Menlo"
+                    color: SystemColors.secondaryLabel
+                }
+            }
+
+            // Done or not, for every tool with work of its own.
+            RowLayout {
+                visible: root.tool === "crop" || root.tool === "straighten" || root.tool === "markup"
+                spacing: 6
+
                 Button {
                     focusPolicy: Qt.NoFocus
                     text: qsTr("Cancel")
-                    onClicked: root.tool = ""
+                    onClicked: root.use("")
                 }
                 Button {
                     focusPolicy: Qt.NoFocus
-                    text: qsTr("Crop")
                     highlighted: true
-                    onClicked: root.applyCrop()
+                    text: root.tool === "crop" ? qsTr("Crop") : root.tool === "straighten" ? qsTr("Straighten") : qsTr("Apply")
+                    enabled: root.tool !== "markup" || markup.marks.length > 0 || markup.kind === "text"
+                    onClicked: root.finish()
                 }
+            }
+            Button {
+                visible: root.tool === "redact" || root.tool === "pick"
+                focusPolicy: Qt.NoFocus
+                text: qsTr("Done")
+                onClicked: root.use("")
             }
 
             Item {
                 Layout.fillWidth: true
             }
 
+            BarButton {
+                visible: imageEditor.frames > 1 && !imageEditor.modified
+                icon.name: imageEditor.playing ? "pause.fill" : "play.fill"
+                toolTip: imageEditor.playing ? qsTr("Pause") : qsTr("Play")
+                onClicked: imageEditor.playing = !imageEditor.playing
+            }
+            // The file's camera and place: saving leaves them out.
+            AbstractButton {
+                id: metadataTag
+
+                visible: imageEditor.metadata && !root.modal
+                implicitWidth: metadataText.implicitWidth + 12
+                implicitHeight: 18
+                focusPolicy: Qt.NoFocus
+                onClicked: metadataMenu.popup(metadataTag, 0, metadataTag.height)
+
+                background: Rectangle {
+                    radius: 4
+                    color: "transparent"
+                    border.color: Qt.alpha(SystemColors.label, metadataTag.hovered ? 0.5 : 0.25)
+                }
+                contentItem: Label {
+                    id: metadataText
+
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("EXIF")
+                    font.pixelSize: 10
+                    color: SystemColors.secondaryLabel
+                }
+
+                HelpTag {
+                    text: qsTr("It carries metadata (camera, place): saving or exporting leaves it out.")
+                }
+            }
             Label {
+                Layout.leftMargin: 6
                 Layout.rightMargin: 6
+                visible: bar.width > 900 || !root.modal && bar.width > 720
                 color: SystemColors.secondaryLabel
                 font.features: {
                     "tnum": 1
                 }
                 text: imageEditor.status !== ImageEditor.Ready ? "" : [qsTr("%1 × %2").arg(root.imageSize.width).arg(root.imageSize.height), imageEditor.format, imageEditor.frames > 1 ? qsTr("%1 frames").arg(imageEditor.frames) : "", root.sizeText(imageEditor.fileSize)].filter(part => part !== "").join("  ·  ")
             }
-            BarSeparator {
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-            }
+            Divider {}
             BarButton {
                 icon.name: "minus.magnifyingglass"
                 toolTip: qsTr("Smaller")
@@ -326,6 +603,8 @@ FocusScope {
         anchors.bottom: parent.bottom
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        // Dragging in the image belongs to the tool in use.
+        interactive: root.tool !== "markup" && root.tool !== "redact"
         contentWidth: Math.max(width, root.imageSize.width * root.shownZoom + 2 * root.margin)
         contentHeight: Math.max(height, root.imageSize.height * root.shownZoom + 2 * root.margin)
         visible: imageEditor.status === ImageEditor.Ready
@@ -349,35 +628,141 @@ FocusScope {
                 opacity: 0.6
             }
 
+            // In the image's pixels.
             Item {
+                id: pixels
+
                 width: root.imageSize.width
                 height: root.imageSize.height
                 scale: root.shownZoom
                 transformOrigin: Item.TopLeft
 
-                ImageCanvas {
-                    id: canvas
-
+                Item {
                     anchors.fill: parent
-                    editor: imageEditor
-                    pixelated: root.shownZoom >= 3
-                    visible: !effect.visible
+                    // Straightening: turned as it will be.
+                    rotation: root.tool === "straighten" ? root.angle : 0
+
+                    ImageCanvas {
+                        id: canvas
+
+                        anchors.fill: parent
+                        editor: imageEditor
+                        pixelated: root.shownZoom >= 3
+                        visible: !effect.visible
+                    }
+                    MultiEffect {
+                        id: effect
+
+                        anchors.fill: parent
+                        source: canvas
+                        visible: root.tool === "adjust" && adjust.changed
+                        autoPaddingEnabled: false
+                        brightness: adjust.brightness
+                        contrast: adjust.contrast
+                        saturation: adjust.saturation
+                        blurEnabled: adjust.blur > 0
+                        blur: adjust.blur
+                        blurMax: 64
+                        colorization: adjust.colorization
+                        colorizationColor: adjust.tint
+                    }
                 }
-                MultiEffect {
-                    id: effect
+
+                MarkupLayer {
+                    id: markup
 
                     anchors.fill: parent
-                    source: canvas
-                    visible: root.tool === "adjust" && adjust.changed
-                    autoPaddingEnabled: false
-                    brightness: adjust.brightness
-                    contrast: adjust.contrast
-                    saturation: adjust.saturation
-                    blurEnabled: adjust.blur > 0
-                    blur: adjust.blur
-                    blurMax: 64
-                    colorization: adjust.colorization
-                    colorizationColor: adjust.tint
+                    visible: root.tool === "markup"
+                    enabled: visible
+                }
+
+                // Hiding a part: the rectangle dragged.
+                Item {
+                    anchors.fill: parent
+                    visible: root.tool === "redact"
+                    enabled: visible
+
+                    Rectangle {
+                        id: redaction
+
+                        visible: redactDrag.active
+                        color: Qt.alpha(SystemColors.controlAccent, 0.2)
+                        border.color: SystemColors.controlAccent
+                        border.width: 1 / root.shownZoom
+                    }
+                    DragHandler {
+                        id: redactDrag
+
+                        target: null
+                        cursorShape: Qt.CrossCursor
+                        onCentroidChanged: {
+                            if (!active)
+                                return;
+                            const from = centroid.pressPosition, to = centroid.position;
+                            redaction.x = Math.min(from.x, to.x);
+                            redaction.y = Math.min(from.y, to.y);
+                            redaction.width = Math.abs(to.x - from.x);
+                            redaction.height = Math.abs(to.y - from.y);
+                        }
+                        onActiveChanged: {
+                            if (!active && redaction.width >= 2 && redaction.height >= 2)
+                                imageEditor.redact(Qt.rect(Math.round(redaction.x), Math.round(redaction.y), Math.round(redaction.width), Math.round(redaction.height)), root.pixelate);
+                            if (!active)
+                                redaction.width = 0;
+                        }
+                    }
+                }
+
+                // The eyedropper: what the pointer is on; a click copies it.
+                Item {
+                    anchors.fill: parent
+                    visible: root.tool === "pick"
+                    enabled: visible
+
+                    HoverHandler {
+                        cursorShape: Qt.CrossCursor
+                        onPointChanged: root.hovered = hovered ? imageEditor.colorAt(Qt.point(Math.floor(point.position.x), Math.floor(point.position.y))) : "transparent"
+                    }
+                    TapHandler {
+                        onTapped: eventPoint => {
+                            const color = imageEditor.colorAt(Qt.point(Math.floor(eventPoint.position.x), Math.floor(eventPoint.position.y)));
+                            if (!color.valid)
+                                return;
+                            const text = color.a < 1 ? color.toString() : color.toString().slice(0, 7);
+                            imageEditor.copyText(text.toUpperCase());
+                            root.picked = color;
+                            root.notify(qsTr("Copied %1.").arg(text.toUpperCase()));
+                        }
+                    }
+                }
+            }
+
+            // Straightening: the part kept, with a grid to level against.
+            Rectangle {
+                readonly property rect area: root.tool === "straighten" ? imageEditor.straightenedArea(root.angle) : Qt.rect(0, 0, 0, 0)
+
+                visible: root.tool === "straighten"
+                x: area.x * root.shownZoom
+                y: area.y * root.shownZoom
+                width: area.width * root.shownZoom
+                height: area.height * root.shownZoom
+                color: "transparent"
+                border.color: "white"
+                border.width: 1
+
+                Repeater {
+                    model: 8
+
+                    delegate: Rectangle {
+                        required property int index
+                        readonly property bool vertical: index < 4
+
+                        x: vertical ? parent.width * (index + 1) / 5 : 0
+                        y: vertical ? 0 : parent.height * (index - 3) / 5
+                        width: vertical ? 1 : parent.width
+                        height: vertical ? parent.height : 1
+                        color: Qt.rgba(1, 1, 1, 0.3)
+                    }
                 }
             }
 
@@ -406,7 +791,7 @@ FocusScope {
             onScaleChanged: delta => root.zoomAt(root.shownZoom * delta, centroid.position)
         }
         TapHandler {
-            enabled: root.tool !== "crop"
+            enabled: root.tool === "" || root.tool === "adjust"
             onDoubleTapped: eventPoint => {
                 if (root.fitting && root.fitZoom < 1)
                     root.zoomAt(1, eventPoint.position);
@@ -425,10 +810,9 @@ FocusScope {
         width: 240
         visible: root.tool === "adjust"
         onApplyRequested: root.applyAdjustments()
-        onCloseRequested: {
-            reset();
-            root.tool = "";
-        }
+        onCloseRequested: root.use("")
+        onInvertRequested: imageEditor.invert()
+        onSharpenRequested: imageEditor.sharpen(0.5)
     }
 
     BusyIndicator {
@@ -445,20 +829,56 @@ FocusScope {
         text: qsTr("“%1” cannot be shown: %2").arg(imageEditor.url.toString().split("/").pop()).arg(imageEditor.error)
         color: SystemColors.secondaryLabel
     }
-    Label {
-        id: exportError
-
+    // What a tool tells (a color copied, an export).
+    Rectangle {
         anchors.horizontalCenter: flick.horizontalCenter
         anchors.bottom: flick.bottom
-        anchors.bottomMargin: 12
-        visible: text !== ""
-        color: SystemColors.secondaryLabel
+        anchors.bottomMargin: 14
+        width: notice.implicitWidth + 24
+        height: notice.implicitHeight + 10
+        radius: height / 2
+        color: Appearance.dark ? Qt.rgba(0.17, 0.17, 0.17, 0.92) : Qt.rgba(0.96, 0.96, 0.96, 0.92)
+        border.color: Qt.alpha(SystemColors.label, 0.12)
+        visible: notice.text !== ""
 
-        Timer {
-            running: exportError.text !== ""
-            interval: 6000
-            onTriggered: exportError.text = ""
+        Label {
+            id: notice
+
+            anchors.centerIn: parent
+            color: SystemColors.label
         }
+        Timer {
+            running: notice.text !== ""
+            interval: 3000
+            onTriggered: notice.text = ""
+        }
+    }
+
+    Menu {
+        id: metadataMenu
+
+        popupType: Popup.Native
+
+        MenuItem {
+            text: qsTr("Remove Metadata from the File")
+            enabled: imageEditor.writable
+            onTriggered: imageEditor.save()
+        }
+    }
+    ExportPopup {
+        id: exportPopup
+
+        x: Math.min(exportButton.mapToItem(root, 0, 0).x, root.width - width - 8)
+        y: bar.height + 4
+        editor: imageEditor
+    }
+    CanvasPopup {
+        id: canvasPopup
+
+        x: canvasButton.mapToItem(root, 0, 0).x
+        y: bar.height + 4
+        editor: imageEditor
+        picked: root.picked
     }
 
     Popup {
@@ -567,12 +987,4 @@ FocusScope {
         }
     }
 
-    FileDialog {
-        id: exportDialog
-
-        title: qsTr("Export Image")
-        fileMode: FileDialog.SaveFile
-        nameFilters: [qsTr("PNG (*.png)"), qsTr("JPEG (*.jpg *.jpeg)"), qsTr("WebP (*.webp)"), qsTr("HEIC (*.heic)"), qsTr("TIFF (*.tif *.tiff)")]
-        onAccepted: imageEditor.exportTo(selectedFile)
-    }
 }

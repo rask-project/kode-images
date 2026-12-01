@@ -23,6 +23,9 @@ Pane {
 
     signal applyRequested
     signal closeRequested
+    // Edits made at once.
+    signal invertRequested
+    signal sharpenRequested
 
     function reset() {
         brightness = 0;
@@ -180,6 +183,29 @@ Pane {
                     text: modelData.title
                     onClicked: panel.look(modelData.settings)
                 }
+            }
+        }
+
+        Label {
+            Layout.topMargin: 6
+            text: qsTr("At once")
+            color: SystemColors.secondaryLabel
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Button {
+                Layout.fillWidth: true
+                focusPolicy: Qt.NoFocus
+                text: qsTr("Sharpen")
+                onClicked: panel.sharpenRequested()
+            }
+            Button {
+                Layout.fillWidth: true
+                focusPolicy: Qt.NoFocus
+                text: qsTr("Invert")
+                onClicked: panel.invertRequested()
             }
         }
 

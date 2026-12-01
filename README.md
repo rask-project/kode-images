@@ -6,23 +6,39 @@ makes the small edits an image in a project needs.
 
 ## Using it
 
-- Open a PNG, JPEG, GIF, WebP, HEIC, TIFF, SVG, ICO… as any file: from the
+- Open a PNG, JPEG, GIF, WebP, HEIC, TIFF, ICO… as any file: from the
   sidebar, ⌘K or the Finder. It fits the split; **⌘+ ⌘- ⌘0** (View),
   ⌘ or ⌥ with the scroll wheel, a pinch, or a double click zoom it. Past
-  300 % its pixels show sharp.
-- The bar: rotate, flip, **Crop** (free or a ratio; drag the frame, its
-  corners and edges; Return crops, Escape cancels), **Resize** (pixels or a
-  percentage, its proportions kept), **Adjust** (brightness, contrast,
-  saturation, blur and a few looks, shown live, then applied), Revert to
-  Saved and **Export…** (PNG, JPEG, WebP, HEIC, TIFF).
+  300 % its pixels show sharp. Animated GIFs and WebPs play.
+- The bar:
+  - rotate, flip, **Straighten** (an angle, the part kept outlined);
+  - **Crop** (free or a ratio; Return crops, Escape cancels), **Resize**
+    (pixels or a percentage), **Canvas** (margins of a color, made square,
+    or **Trim** the border away);
+  - **Adjust** (brightness, contrast, saturation, blur and a few looks,
+    shown live; Sharpen, Invert), **Markup** (arrows, boxes, ellipses,
+    highlights, text; ⌘Z takes the last back), **Hide a Part** (pixelate or
+    a black box: tokens and e-mails out of a screenshot), **Pick a Color**
+    (a click copies it as hex);
+  - **Compare** (hold: what was saved), Revert to Saved, **Export…**
+    (PNG, JPEG, WebP, HEIC, TIFF at a quality and scale, how large it will
+    be; a macOS `.icns` or Windows `.ico` with every size).
 - Each edit is one step of Kode's **Undo**/**Redo**; **⌘S** saves over the
-  file in its own format (SVG, GIF and ICO are only shown: export them).
+  file in its own format (GIF and ICO are only shown: export them).
+  Saving leaves out the file's metadata (camera, place): an **EXIF** tag
+  in the bar says it has some, and its menu removes it.
+- **SVG**: drawn sharp at any zoom, beside its text (**View > Show
+  Source**, ⌥⌘↩, or the split's `</>` button; another split shows both).
+  Click a shape to choose it (Escape: its group); the inspector changes its
+  fill and stroke, replaces a color everywhere it is used, lists the groups
+  and shapes (hidden while looking), and exports PNG at 1×–3×. Every change
+  is an edit of the text: Kode's Undo and Save.
 - Works the same for a host's files (ssh://), read and written through Kode.
 
 ## Installing
 
 Each release's `kode-plugin-images-<version>-macos-arm64.zip` (GitHub
-Releases): Settings > Plugins > Install…. Needs a Kode with SDK 1.3.
+Releases): Settings > Plugins > Install…. Needs a Kode with SDK 1.3 (previews: SVG).
 
 ## Building
 
@@ -54,18 +70,25 @@ publishes the zip and its SHA-256 on a GitHub Release.
 ## Layout
 
 - `kode-plugin.json`: the manifest: a viewer for `public.image` and the
-  extensions the system may not know as images.
+  extensions the system may not know as images; a preview for `.svg`.
 - `qml/Viewer.qml`: the viewer Kode shows in a split (`ViewerRef`: saving,
-  undo, zoom), its bar, the stage, resizing and exporting;
-  `qml/CropOverlay.qml`, `qml/AdjustPanel.qml` (the adjustments a
-  `MultiEffect` shows, grabbed into the image when applied).
+  undo, zoom), its bar and tools, the stage; `CropOverlay`, `AdjustPanel`
+  (a `MultiEffect` shown live, grabbed into the image when applied),
+  `MarkupLayer` (marks in the image's pixels until applied), `ExportPopup`,
+  `CanvasPopup`.
+- `qml/SvgViewer.qml`, `qml/SvgInspector.qml`: an SVG's preview
+  (`ViewerRef.document`: its text) and the inspector.
 - `src/ImageEditor`: the file read and written through the SDK's `Files`,
-  decoded and encoded on a worker, the edits and their history.
+  decoded and encoded on a worker, the edits and their history, an
+  animation played.
 - `src/ImageCanvas`: the image as a mipmapped texture (sharp pixels when
   zoomed in).
-- `src/ImageOps`: what needs no Kode: decoding, encoding, the edits, the
-  undo history with a memory budget.
-- `tests/tst_images.cpp`: `ImageOps`' tests.
+- `src/SvgPreview`: an SVG drawn at the zoom (the part in view), an element
+  chosen, colors edited in the text.
+- `src/ImageOps`, `src/ImageTools`, `src/SvgSource`: what needs no Kode:
+  decoding, encoding, the edits, icons, the undo history; an SVG's elements
+  where they are in its text, a click's shape, the color edits.
+- `tests/`: `ImageOps`', `ImageTools`' and `SvgSource`'s tests.
 - `tools/fetch-sdk.sh`: Kode's SDK from its releases.
 - `.github/workflows/`: `ci.yml` (build, tests, qmllint, the zip as an
   artifact) and `release.yml` (a `v*` tag: the zip on a GitHub Release).
