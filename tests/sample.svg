@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 100 100">
+  <style>.a { fill: #ff0000; }</style>
+  <defs><linearGradient id="g"><stop stop-color="#FF0000"/></linearGradient></defs>
+  <g id="layer" inkscape:label="Background">
+    <rect width="100" height="100" fill="#f00"/>
+    <circle class="a" cx="50" cy="50" r="10" style="stroke: blue; fill:#00ff00"/>
+  </g>
+  <path d="M0 0 L10 10" stroke='black'/>
+</svg>

@@ -2,7 +2,7 @@
   "id": "images",
   "name": "Images",
   "version": "0.1.0",
-  "description": "Images in a split instead of the system's app: zoom, rotate, flip, crop, resize and adjust, then save or export.",
+  "description": "Images in a split instead of the system's app: zoom, rotate, flip, crop, resize and adjust, then save or export; SVGs previewed beside their source, their colors edited.",
   "repository": "https://github.com/rask-project/kode-images",
   "license": "MIT",
   "sdk": "1.3",
@@ -10,7 +10,10 @@
   "icon": "photo",
   "contributes": {
     "viewers": [
-      { "types": ["public.image"], "extensions": ["svg", "ico", "icns", "webp", "heic", "heif", "tga"], "component": "Viewer" }
+      { "types": ["public.image"], "extensions": ["ico", "icns", "webp", "heic", "heif", "tga"], "component": "Viewer" }
+    ],
+    "previews": [
+      { "extensions": ["svg"], "component": "SvgViewer" }
     ]
   }
 }
