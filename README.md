@@ -4,6 +4,8 @@ A [Kode](https://rask-project.github.io/kode/) plugin that shows images in a
 split instead of sending them to Preview or the system's app for them, and
 makes the small edits an image in a project needs.
 
+![A PNG in Kode with the Markup tools open: an arrow and a box drawn over the image](docs/images/markup.png)
+
 ## Using it
 
 - Open a PNG, JPEG, GIF, WebP, HEIC, TIFF, ICO… as any file: from the
@@ -33,6 +35,8 @@ makes the small edits an image in a project needs.
   fill and stroke, replaces a color everywhere it is used, lists the groups
   and shapes (hidden while looking), and exports PNG at 1×–3×. Every change
   is an edit of the text: Kode's Undo and Save.
+
+  ![An SVG in Kode: a group chosen, its fill in the inspector, the colors used and the layers listed](docs/images/svg.png)
 - **Icon Composer icons** (`.icon`): drawn by Apple's renderer, the
   `ictool` that comes with Xcode's Icon Composer (without Xcode, an
   approximation: the layers without Liquid Glass), in each appearance
@@ -42,6 +46,8 @@ makes the small edits an image in a project needs.
   layer's Liquid Glass and opacity: Kode's Undo, and Save writes
   `icon.json`. The pencil opens a layer's SVG in Kode (its colors edited
   there); saving it draws the icon again. Export writes a PNG.
+
+  ![An Icon Composer icon in Kode: its six appearances drawn by Apple's renderer, a group's shadow, translucency and specular highlight in the inspector](docs/images/icon.png)
 - Works the same for a host's files (ssh://), read and written through Kode.
 
 ## Installing
@@ -77,6 +83,9 @@ push origin v0.1.0`): `.github/workflows/release.yml` builds, tests and
 publishes the zip and its SHA-256 on a GitHub Release.
 
 ## Layout
+
+- `docs/images/`: the README's images, of Kode's own icon (`assets/kode.png`,
+  `kode.svg`, `kode.icon` in Kode's repository).
 
 - `kode-plugin.json`: the manifest: a viewer for `public.image` and the
   extensions the system may not know as images; a preview for `.svg`.
