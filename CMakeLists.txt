@@ -14,7 +14,7 @@ qt_standard_project_setup(REQUIRES 6.12)
 find_package(KodeSdk 1.3 REQUIRED)
 
 # What the tests reach without Kode.
-add_library(images_core STATIC src/ImageOps.h src/ImageOps.cpp src/ImageTools.h src/ImageTools.cpp src/SvgSource.h src/SvgSource.cpp)
+add_library(images_core STATIC src/ImageOps.h src/ImageOps.cpp src/ImageTools.h src/ImageTools.cpp src/SvgSource.h src/SvgSource.cpp src/IconFile.h src/IconFile.cpp)
 target_include_directories(images_core PUBLIC src)
 target_link_libraries(images_core PUBLIC Qt6::Gui Qt6::Svg)
 set_target_properties(images_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -23,8 +23,8 @@ set_target_properties(images_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # package-plugin makes its zip.
 kode_add_plugin(kodeplugin_images
     MANIFEST kode-plugin.json
-    QML_FILES qml/Viewer.qml qml/CropOverlay.qml qml/AdjustPanel.qml qml/SvgViewer.qml qml/SvgInspector.qml qml/MarkupLayer.qml qml/ExportPopup.qml qml/CanvasPopup.qml
-    SOURCES src/ImageEditor.h src/ImageEditor.cpp src/ImageCanvas.h src/ImageCanvas.cpp src/SvgPreview.h src/SvgPreview.cpp
+    QML_FILES qml/Viewer.qml qml/CropOverlay.qml qml/AdjustPanel.qml qml/SvgViewer.qml qml/SvgInspector.qml qml/MarkupLayer.qml qml/ExportSheet.qml qml/CanvasSheet.qml qml/ResizeSheet.qml qml/IconViewer.qml qml/IconInspector.qml
+    SOURCES src/ImageEditor.h src/ImageEditor.cpp src/ImageCanvas.h src/ImageCanvas.cpp src/SvgPreview.h src/SvgPreview.cpp src/IconEditor.h src/IconEditor.cpp
     RESOURCES qml/checker.svg
 )
 target_link_libraries(kodeplugin_images PRIVATE images_core Qt6::Quick Qt6::Svg)

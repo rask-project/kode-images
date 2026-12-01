@@ -183,6 +183,11 @@ FocusScope {
         Layout.leftMargin: 4
         Layout.rightMargin: 4
     }
+    // One piece of the bar, kept whole when the bar breaks into rows.
+    component Group: RowLayout {
+        height: 34
+        spacing: 2
+    }
     component ToolLabel: Label {
         Layout.leftMargin: 4
         Layout.rightMargin: 4
@@ -193,9 +198,24 @@ FocusScope {
     Rectangle {
         id: bar
 
+        readonly property bool editing: !root.modal && imageEditor.status === ImageEditor.Ready
+        // The tools' width on one row; past the bar's, they break into rows and the zoom goes under them.
+        readonly property real toolsWidth: {
+            let width = 0;
+            let shown = 0;
+            for (const item of tools.children) {
+                if (!item.visible)
+                    continue;
+                width += item.implicitWidth;
+                ++shown;
+            }
+            return width + Math.max(0, shown - 1) * tools.spacing;
+        }
+        readonly property bool oneRow: toolsWidth + shownAs.implicitWidth + 24 <= width
+
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 34
+        height: oneRow ? 34 : tools.height + 34
         color: Qt.alpha(SystemColors.label, 0.03)
 
         Rectangle {
@@ -205,15 +225,15 @@ FocusScope {
             color: Qt.alpha(SystemColors.label, 0.1)
         }
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
+        Flow {
+            id: tools
+
+            x: 8
+            width: bar.width - 16 - (bar.oneRow ? shownAs.implicitWidth + 8 : 0)
             spacing: 2
 
-            RowLayout {
-                visible: !root.modal && imageEditor.status === ImageEditor.Ready
-                spacing: 2
+            Group {
+                visible: bar.editing
 
                 BarButton {
                     icon.name: "rotate.left"
@@ -240,6 +260,10 @@ FocusScope {
                     toolTip: qsTr("Straighten")
                     onClicked: root.use("straighten")
                 }
+            }
+            Group {
+                visible: bar.editing
+
                 Divider {}
                 BarButton {
                     icon.name: "crop"
@@ -247,19 +271,19 @@ FocusScope {
                     onClicked: root.use("crop")
                 }
                 BarButton {
-                    id: resizeButton
-
                     icon.name: "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left"
                     toolTip: qsTr("Resize")
-                    onClicked: resizePopup.open()
+                    onClicked: resizeSheet.active = true
                 }
                 BarButton {
-                    id: canvasButton
-
                     icon.name: "square.dashed"
                     toolTip: qsTr("Canvas: Margins, Trim")
-                    onClicked: canvasPopup.open()
+                    onClicked: canvasSheet.active = true
                 }
+            }
+            Group {
+                visible: bar.editing
+
                 Divider {}
                 BarButton {
                     icon.name: "slider.horizontal.3"
@@ -283,6 +307,10 @@ FocusScope {
                     toolTip: qsTr("Pick a Color")
                     onClicked: root.use("pick")
                 }
+            }
+            Group {
+                visible: bar.editing
+
                 Divider {}
                 BarButton {
                     icon.name: "circle.lefthalf.filled"
@@ -300,16 +328,14 @@ FocusScope {
                     }
                 }
                 BarButton {
-                    id: exportButton
-
                     icon.name: "square.and.arrow.up"
                     toolTip: qsTr("Export…")
-                    onClicked: exportPopup.open()
+                    onClicked: exportSheet.active = true
                 }
             }
 
             // Crop: the shape, then done or not.
-            RowLayout {
+            Group {
                 visible: root.tool === "crop"
                 spacing: 6
 
@@ -328,7 +354,7 @@ FocusScope {
             }
 
             // Straighten: the angle, the part kept outlined.
-            RowLayout {
+            Group {
                 visible: root.tool === "straighten"
                 spacing: 6
 
@@ -357,7 +383,7 @@ FocusScope {
             }
 
             // Hiding: how, by dragging over it.
-            RowLayout {
+            Group {
                 visible: root.tool === "redact"
                 spacing: 6
 
@@ -377,7 +403,7 @@ FocusScope {
             }
 
             // Markup: the mark, its color and width.
-            RowLayout {
+            Group {
                 visible: root.tool === "markup"
                 spacing: 2
 
@@ -466,7 +492,7 @@ FocusScope {
             }
 
             // The eyedropper: the color under the pointer; a click copies it.
-            RowLayout {
+            Group {
                 visible: root.tool === "pick"
                 spacing: 6
 
@@ -488,7 +514,7 @@ FocusScope {
             }
 
             // Done or not, for every tool with work of its own.
-            RowLayout {
+            Group {
                 visible: root.tool === "crop" || root.tool === "straighten" || root.tool === "markup"
                 spacing: 6
 
@@ -505,16 +531,25 @@ FocusScope {
                     onClicked: root.finish()
                 }
             }
-            Button {
+            Group {
                 visible: root.tool === "redact" || root.tool === "pick"
-                focusPolicy: Qt.NoFocus
-                text: qsTr("Done")
-                onClicked: root.use("")
-            }
 
-            Item {
-                Layout.fillWidth: true
+                Button {
+                    focusPolicy: Qt.NoFocus
+                    text: qsTr("Done")
+                    onClicked: root.use("")
+                }
             }
+        }
+
+        // How it is shown: at the right of the first row, else on a row of its own.
+        RowLayout {
+            id: shownAs
+
+            x: bar.width - 8 - width
+            y: bar.oneRow ? 0 : tools.height
+            height: 34
+            spacing: 2
 
             BarButton {
                 visible: imageEditor.frames > 1 && !imageEditor.modified
@@ -554,7 +589,7 @@ FocusScope {
             Label {
                 Layout.leftMargin: 6
                 Layout.rightMargin: 6
-                visible: bar.width > 900 || !root.modal && bar.width > 720
+                visible: imageEditor.status === ImageEditor.Ready
                 color: SystemColors.secondaryLabel
                 font.features: {
                     "tnum": 1
@@ -865,126 +900,40 @@ FocusScope {
             onTriggered: imageEditor.save()
         }
     }
-    ExportPopup {
-        id: exportPopup
-
-        x: Math.min(exportButton.mapToItem(root, 0, 0).x, root.width - width - 8)
-        y: bar.height + 4
-        editor: imageEditor
+    // The sheets, made while shown: over a blur of the viewer.
+    component SheetLoader: Loader {
+        active: false
+        onLoaded: (item as Popup).open()
     }
-    CanvasPopup {
-        id: canvasPopup
+    SheetLoader {
+        id: exportSheet
 
-        x: canvasButton.mapToItem(root, 0, 0).x
-        y: bar.height + 4
-        editor: imageEditor
-        picked: root.picked
-    }
-
-    Popup {
-        id: resizePopup
-
-        property bool keepRatio: true
-
-        x: resizeButton.mapToItem(root, 0, 0).x
-        y: bar.height + 4
-        padding: 14
-        focus: true
-        onOpened: {
-            widthBox.value = root.imageSize.width;
-            heightBox.value = root.imageSize.height;
-        }
-
-        ColumnLayout {
-            spacing: 10
-
-            Label {
-                text: qsTr("Resize")
-                font.bold: true
-            }
-            GridLayout {
-                columns: 3
-                columnSpacing: 8
-                rowSpacing: 6
-
-                Label {
-                    text: qsTr("Width")
-                }
-                SpinBox {
-                    id: widthBox
-
-                    from: 1
-                    to: 32768
-                    editable: true
-                    onValueModified: {
-                        if (resizePopup.keepRatio && root.imageSize.width > 0)
-                            heightBox.value = Math.max(1, Math.round(value * root.imageSize.height / root.imageSize.width));
-                    }
-                }
-                Label {
-                    text: qsTr("px")
-                    color: SystemColors.secondaryLabel
-                }
-                Label {
-                    text: qsTr("Height")
-                }
-                SpinBox {
-                    id: heightBox
-
-                    from: 1
-                    to: 32768
-                    editable: true
-                    onValueModified: {
-                        if (resizePopup.keepRatio && root.imageSize.height > 0)
-                            widthBox.value = Math.max(1, Math.round(value * root.imageSize.width / root.imageSize.height));
-                    }
-                }
-                Label {
-                    text: qsTr("px")
-                    color: SystemColors.secondaryLabel
-                }
-            }
-            CheckBox {
-                text: qsTr("Keep proportions")
-                checked: resizePopup.keepRatio
-                onToggled: resizePopup.keepRatio = checked
-            }
-            RowLayout {
-                spacing: 6
-
-                Repeater {
-                    model: [25, 50, 200]
-
-                    delegate: Button {
-                        required property int modelData
-
-                        text: qsTr("%1%").arg(modelData)
-                        focusPolicy: Qt.NoFocus
-                        onClicked: {
-                            widthBox.value = Math.max(1, Math.round(root.imageSize.width * modelData / 100));
-                            heightBox.value = Math.max(1, Math.round(root.imageSize.height * modelData / 100));
-                        }
-                    }
-                }
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 6
-
-                Button {
-                    text: qsTr("Cancel")
-                    onClicked: resizePopup.close()
-                }
-                Button {
-                    text: qsTr("Resize")
-                    highlighted: true
-                    onClicked: {
-                        imageEditor.resize(Qt.size(widthBox.value, heightBox.value));
-                        resizePopup.close();
-                    }
-                }
-            }
+        sourceComponent: ExportSheet {
+            parent: root
+            behind: root
+            editor: imageEditor
+            onClosed: Qt.callLater(() => exportSheet.active = false)
         }
     }
+    SheetLoader {
+        id: canvasSheet
 
+        sourceComponent: CanvasSheet {
+            parent: root
+            behind: root
+            editor: imageEditor
+            picked: root.picked
+            onClosed: Qt.callLater(() => canvasSheet.active = false)
+        }
+    }
+    SheetLoader {
+        id: resizeSheet
+
+        sourceComponent: ResizeSheet {
+            parent: root
+            behind: root
+            editor: imageEditor
+            onClosed: Qt.callLater(() => resizeSheet.active = false)
+        }
+    }
 }

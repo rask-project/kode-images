@@ -33,6 +33,15 @@ makes the small edits an image in a project needs.
   fill and stroke, replaces a color everywhere it is used, lists the groups
   and shapes (hidden while looking), and exports PNG at 1×–3×. Every change
   is an edit of the text: Kode's Undo and Save.
+- **Icon Composer icons** (`.icon`): drawn by Apple's renderer, the
+  `ictool` that comes with Xcode's Icon Composer (without Xcode, an
+  approximation: the layers without Liquid Glass), in each appearance
+  (Default, Dark, Clear, Tinted) or all six, for macOS, iOS or watchOS.
+  The inspector changes the background, hides groups and layers, sets a
+  group's shadow, translucency, specular highlight and opacity and a
+  layer's Liquid Glass and opacity: Kode's Undo, and Save writes
+  `icon.json`. The pencil opens a layer's SVG in Kode (its colors edited
+  there); saving it draws the icon again. Export writes a PNG.
 - Works the same for a host's files (ssh://), read and written through Kode.
 
 ## Installing
@@ -74,8 +83,8 @@ publishes the zip and its SHA-256 on a GitHub Release.
 - `qml/Viewer.qml`: the viewer Kode shows in a split (`ViewerRef`: saving,
   undo, zoom), its bar and tools, the stage; `CropOverlay`, `AdjustPanel`
   (a `MultiEffect` shown live, grabbed into the image when applied),
-  `MarkupLayer` (marks in the image's pixels until applied), `ExportPopup`,
-  `CanvasPopup`.
+  `MarkupLayer` (marks in the image's pixels until applied); the sheets
+  `ExportSheet`, `CanvasSheet`, `ResizeSheet` (Rask's `Sheet`).
 - `qml/SvgViewer.qml`, `qml/SvgInspector.qml`: an SVG's preview
   (`ViewerRef.document`: its text) and the inspector.
 - `src/ImageEditor`: the file read and written through the SDK's `Files`,
@@ -85,10 +94,12 @@ publishes the zip and its SHA-256 on a GitHub Release.
   zoomed in).
 - `src/SvgPreview`: an SVG drawn at the zoom (the part in view), an element
   chosen, colors edited in the text.
-- `src/ImageOps`, `src/ImageTools`, `src/SvgSource`: what needs no Kode:
+- `qml/IconViewer.qml`, `qml/IconInspector.qml`, `src/IconEditor`: an
+  `.icon` read into a copy, rendered by `ictool`, `icon.json` edited.
+- `src/ImageOps`, `src/ImageTools`, `src/SvgSource`, `src/IconFile`: what needs no Kode:
   decoding, encoding, the edits, icons, the undo history; an SVG's elements
   where they are in its text, a click's shape, the color edits.
-- `tests/`: `ImageOps`', `ImageTools`' and `SvgSource`'s tests.
+- `tests/`: `ImageOps`', `ImageTools`', `SvgSource`'s and `IconFile`'s tests.
 - `tools/fetch-sdk.sh`: Kode's SDK from its releases.
 - `.github/workflows/`: `ci.yml` (build, tests, qmllint, the zip as an
   artifact) and `release.yml` (a `v*` tag: the zip on a GitHub Release).

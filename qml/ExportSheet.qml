@@ -5,13 +5,14 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
+import Rask.Controls
 import Rask.Platform
 
 // Export: the format (macOS and Windows icons too: every size in one file),
 // a lossy format's quality, the scale, and how large the file would be;
 // then where. Metadata is never written.
-Popup {
-    id: exportPopup
+Sheet {
+    id: exportSheet
 
     required property ImageEditor editor
 
@@ -81,8 +82,7 @@ Popup {
         measuring.restart();
     }
 
-    padding: 14
-    focus: true
+    maximumWidth: 440
     onOpened: remeasure()
     onOutputScaleChanged: remeasure()
     onFormatChanged: remeasure()
@@ -92,26 +92,28 @@ Popup {
 
         interval: 250
         onTriggered: {
-            if (exportPopup.opened)
-                exportPopup.editor.estimate(exportPopup.format.suffix === "jpg" ? "jpeg" : exportPopup.format.suffix, quality.value, exportPopup.outputScale);
+            if (exportSheet.opened)
+                exportSheet.editor.estimate(exportSheet.format.suffix === "jpg" ? "jpeg" : exportSheet.format.suffix, quality.value, exportSheet.outputScale);
         }
     }
     Connections {
-        target: exportPopup.editor
+        target: exportSheet.editor
 
         function onEstimated(bytes: real, error: string) {
-            exportPopup.estimate = bytes;
+            exportSheet.estimate = bytes;
         }
     }
 
-    ColumnLayout {
-        spacing: 10
+    contentItem: ColumnLayout {
+        spacing: 12
 
         Label {
             text: qsTr("Export")
             font.bold: true
+            color: SystemColors.label
         }
         GridLayout {
+            Layout.fillWidth: true
             columns: 2
             columnSpacing: 10
             rowSpacing: 8
@@ -122,16 +124,16 @@ Popup {
             ComboBox {
                 id: formatBox
 
-                Layout.preferredWidth: 220
+                Layout.fillWidth: true
                 focusPolicy: Qt.NoFocus
-                model: exportPopup.formats.map(format => format.title)
+                model: exportSheet.formats.map(format => format.title)
             }
             Label {
                 text: qsTr("Quality")
-                visible: exportPopup.format.lossy
+                visible: exportSheet.format.lossy
             }
             RowLayout {
-                visible: exportPopup.format.lossy
+                visible: exportSheet.format.lossy
 
                 Slider {
                     id: quality
@@ -141,7 +143,7 @@ Popup {
                     to: 100
                     stepSize: 1
                     value: 85
-                    onMoved: exportPopup.remeasure()
+                    onMoved: exportSheet.remeasure()
                 }
                 Label {
                     Layout.preferredWidth: 28
@@ -154,38 +156,38 @@ Popup {
             }
             Label {
                 text: qsTr("Size")
-                visible: !exportPopup.format.icon
+                visible: !exportSheet.format.icon
             }
             ComboBox {
                 id: scaleBox
 
-                Layout.preferredWidth: 220
-                visible: !exportPopup.format.icon
+                Layout.fillWidth: true
+                visible: !exportSheet.format.icon
                 focusPolicy: Qt.NoFocus
-                model: exportPopup.scales.map(scale => qsTr("%1% (%2 × %3)").arg(Math.round(scale * 100)).arg(Math.max(1, Math.round(exportPopup.editor.size.width * scale))).arg(Math.max(1, Math.round(exportPopup.editor.size.height * scale))))
+                model: exportSheet.scales.map(scale => qsTr("%1% (%2 × %3)").arg(Math.round(scale * 100)).arg(Math.max(1, Math.round(exportSheet.editor.size.width * scale))).arg(Math.max(1, Math.round(exportSheet.editor.size.height * scale))))
             }
         }
         Label {
-            Layout.maximumWidth: 300
+            Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: SystemColors.secondaryLabel
-            text: exportPopup.format.icon ? qsTr("Every size from 16 to %1 pixels, square: transparent around a wide image.").arg(exportPopup.format.suffix === "icns" ? 1024 : 256) : exportPopup.estimate >= 0 ? qsTr("About %1. Metadata (camera, place) is not written.").arg(exportPopup.sizeText(exportPopup.estimate)) : qsTr("Measuring…")
+            text: exportSheet.format.icon ? qsTr("Every size from 16 to %1 pixels, square: transparent around a wide image.").arg(exportSheet.format.suffix === "icns" ? 1024 : 256) : exportSheet.estimate >= 0 ? qsTr("About %1. Metadata (camera, place) is not written.").arg(exportSheet.sizeText(exportSheet.estimate)) : qsTr("Measuring…")
         }
         RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: 6
+            Layout.fillWidth: true
+            spacing: 8
 
+            Item {
+                Layout.fillWidth: true
+            }
             Button {
                 text: qsTr("Cancel")
-                onClicked: exportPopup.close()
+                onClicked: exportSheet.close()
             }
             Button {
                 text: qsTr("Export…")
                 highlighted: true
-                onClicked: {
-                    exportPopup.close();
-                    fileDialog.open();
-                }
+                onClicked: fileDialog.open()
             }
         }
     }
@@ -195,8 +197,11 @@ Popup {
 
         title: qsTr("Export Image")
         fileMode: FileDialog.SaveFile
-        defaultSuffix: exportPopup.format.suffix
-        nameFilters: [qsTr("%1 (*.%2)").arg(exportPopup.format.title).arg(exportPopup.format.suffix)]
-        onAccepted: exportPopup.editor.exportTo(selectedFile, Math.round(quality.value), exportPopup.outputScale)
+        defaultSuffix: exportSheet.format.suffix
+        nameFilters: [qsTr("%1 (*.%2)").arg(exportSheet.format.title).arg(exportSheet.format.suffix)]
+        onAccepted: {
+            exportSheet.editor.exportTo(selectedFile, Math.round(quality.value), exportSheet.outputScale);
+            exportSheet.close();
+        }
     }
 }

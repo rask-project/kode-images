@@ -59,11 +59,11 @@ QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData * /*data
     }
     if ((m_flags & ImageChanged) != 0U) {
         node->setTexture(window()->createTextureFromImage(image, QQuickWindow::TextureHasMipmaps));
+        // Mipmaps serve only when shrunk; pixelated is only when enlarged, so this never changes.
+        node->setMipmapFiltering(QSGTexture::Linear);
         m_flags &= ~ImageChanged;
     }
-    const QSGTexture::Filtering filtering{pixelated() ? QSGTexture::Nearest : QSGTexture::Linear};
-    node->setFiltering(filtering);
-    node->setMipmapFiltering(pixelated() ? QSGTexture::None : QSGTexture::Linear);
+    node->setFiltering(pixelated() ? QSGTexture::Nearest : QSGTexture::Linear);
     node->setRect(boundingRect());
     return node.release();
 }

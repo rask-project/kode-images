@@ -4,12 +4,13 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+import Rask.Controls
 import Rask.Platform
 
 // Margins around the image (as many pixels each side, or to make it
 // square), of a color; and Trim, the border taken away.
-Popup {
-    id: canvasPopup
+Sheet {
+    id: canvasSheet
 
     required property ImageEditor editor
     // The last color picked with the eyedropper, offered too.
@@ -18,15 +19,15 @@ Popup {
     readonly property var colors: ["transparent", "white", "black"].concat(picked.a > 0 ? [picked] : [])
     property color color: "transparent"
 
-    padding: 14
-    focus: true
+    maximumWidth: 440
 
-    ColumnLayout {
-        spacing: 10
+    contentItem: ColumnLayout {
+        spacing: 12
 
         Label {
             text: qsTr("Canvas")
             font.bold: true
+            color: SystemColors.label
         }
         RowLayout {
             spacing: 8
@@ -59,7 +60,7 @@ Popup {
                 text: qsTr("Color")
             }
             Repeater {
-                model: canvasPopup.colors
+                model: canvasSheet.colors
 
                 delegate: AbstractButton {
                     id: swatch
@@ -69,13 +70,13 @@ Popup {
                     implicitWidth: 24
                     implicitHeight: 24
                     focusPolicy: Qt.NoFocus
-                    onClicked: canvasPopup.color = modelData
+                    onClicked: canvasSheet.color = modelData
 
                     background: Rectangle {
                         radius: 5
                         color: swatch.modelData.a > 0 ? swatch.modelData : "transparent"
-                        border.width: Qt.colorEqual(canvasPopup.color, swatch.modelData) ? 2 : 1
-                        border.color: Qt.colorEqual(canvasPopup.color, swatch.modelData) ? SystemColors.controlAccent : Qt.alpha(SystemColors.label, 0.25)
+                        border.width: Qt.colorEqual(canvasSheet.color, swatch.modelData) ? 2 : 1
+                        border.color: Qt.colorEqual(canvasSheet.color, swatch.modelData) ? SystemColors.controlAccent : Qt.alpha(SystemColors.label, 0.25)
 
                         Image {
                             anchors.fill: parent
@@ -91,32 +92,32 @@ Popup {
             }
         }
         RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: 6
+            Layout.fillWidth: true
+            spacing: 8
 
             Button {
                 text: qsTr("Trim Border")
                 onClicked: {
-                    canvasPopup.editor.trim();
-                    canvasPopup.close();
+                    canvasSheet.editor.trim();
+                    canvasSheet.close();
                 }
             }
             Item {
-                Layout.preferredWidth: 12
+                Layout.fillWidth: true
             }
             Button {
                 text: qsTr("Cancel")
-                onClicked: canvasPopup.close()
+                onClicked: canvasSheet.close()
             }
             Button {
                 text: qsTr("Add")
                 highlighted: true
                 onClicked: {
-                    const w = canvasPopup.editor.size.width, h = canvasPopup.editor.size.height, m = margin.value;
+                    const w = canvasSheet.editor.size.width, h = canvasSheet.editor.size.height, m = margin.value;
                     const side = Math.max(w, h);
                     const extraX = square.checked ? (side - w) : 0, extraY = square.checked ? (side - h) : 0;
-                    canvasPopup.editor.pad(m + Math.floor(extraX / 2), m + Math.floor(extraY / 2), m + Math.ceil(extraX / 2), m + Math.ceil(extraY / 2), canvasPopup.color);
-                    canvasPopup.close();
+                    canvasSheet.editor.pad(m + Math.floor(extraX / 2), m + Math.floor(extraY / 2), m + Math.ceil(extraX / 2), m + Math.ceil(extraY / 2), canvasSheet.color);
+                    canvasSheet.close();
                 }
             }
         }
