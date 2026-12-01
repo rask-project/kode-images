@@ -1,0 +1,5 @@
+qt_add_executable(tst_images tst_images.cpp)
+target_link_libraries(tst_images PRIVATE images_core Qt6::Test)
+target_compile_options(tst_images PRIVATE -fno-exceptions)
+add_test(NAME tst_images COMMAND tst_images)
+set_tests_properties(tst_images PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
