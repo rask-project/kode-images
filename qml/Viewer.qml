@@ -230,7 +230,8 @@ FocusScope {
 
             x: 8
             width: bar.width - 16 - (bar.oneRow ? shownAs.implicitWidth + 8 : 0)
-            spacing: 2
+            // Room between the groups instead of separators: one would be left at a row's start.
+            spacing: 14
 
             Group {
                 visible: bar.editing
@@ -264,7 +265,6 @@ FocusScope {
             Group {
                 visible: bar.editing
 
-                Divider {}
                 BarButton {
                     icon.name: "crop"
                     toolTip: qsTr("Crop")
@@ -284,7 +284,6 @@ FocusScope {
             Group {
                 visible: bar.editing
 
-                Divider {}
                 BarButton {
                     icon.name: "slider.horizontal.3"
                     toolTip: qsTr("Adjust")
@@ -311,7 +310,6 @@ FocusScope {
             Group {
                 visible: bar.editing
 
-                Divider {}
                 BarButton {
                     icon.name: "circle.lefthalf.filled"
                     toolTip: qsTr("Compare with Saved (hold)")

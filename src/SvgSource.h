@@ -62,7 +62,10 @@ struct TextEdit {
 // `text`'s elements; the reader's error when it is not well-formed XML.
 [[nodiscard]] std::expected<Source, QString> parse(const QString &text);
 
-// `text` to draw: each element without an id given one (its `id`), those of `hidden` not shown.
+// `text` with each <clipPath> as the <mask> it amounts to (its shapes white), which Qt draws: Qt has no clipPath.
+[[nodiscard]] QString masked(const QString &text);
+
+// `text` to draw: each element without an id given one (its `id`), those of `hidden` not shown. Masked.
 [[nodiscard]] QByteArray drawn(const QString &text, const Source &source, const QList<qint32> &hidden);
 
 // What `element` itself declares for `property` (its style first); empty: inherited.

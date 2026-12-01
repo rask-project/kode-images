@@ -282,7 +282,56 @@ QByteArray drawn(const QString &text, const Source &source, const QList<qint32> 
         at = edit.position + edit.count;
     }
     copy.append(QStringView{text}.sliced(at));
-    return copy.toUtf8();
+    return masked(copy).toUtf8();
+}
+
+QString masked(const QString &text)
+{
+    static const QRegularExpression clip{
+        u"<clipPath\\b([^>]*?)(/?)>"_s,
+    };
+    static const QRegularExpression units{u"clipPathUnits\\s*=\\s*[\"']objectBoundingBox[\"']"_s};
+    static const QRegularExpression paint{
+        u"\\s(?:fill|stroke|fill-opacity|stroke-opacity|opacity)\\s*=\\s*(\"[^\"]*\"|'[^']*')"_s
+    };
+    static const QRegularExpression reference{u"clip-path(\\s*[:=]\\s*[\"']?\\s*url\\()"_s};
+    if (!text.contains(u"clipPath"_s)) {
+        return text;
+    }
+    QString out;
+    out.reserve(text.size() + 256);
+    qsizetype at{0};
+    for (QRegularExpressionMatchIterator found{clip.globalMatch(text)}; found.hasNext();) {
+        const QRegularExpressionMatch match{found.next()};
+        if (match.capturedStart() < at) {
+            continue;
+        }
+        out.append(QStringView{text}.sliced(at, match.capturedStart() - at));
+        QString attributes{match.captured(1)};
+        const bool boundingBox{attributes.contains(units)};
+        attributes.remove(units);
+        // White where the clip lets through, over the whole canvas.
+        const QString open{
+            u"<mask%1 maskUnits=\"userSpaceOnUse\" x=\"-100000\" y=\"-100000\" width=\"200000\" height=\"200000\"%2"_s
+                .arg(attributes, boundingBox ? u" maskContentUnits=\"objectBoundingBox\""_s : QString{})
+        };
+        if (match.captured(2) == u"/"_s) {
+            out.append(open + u"/>"_s);
+            at = match.capturedEnd();
+            continue;
+        }
+        const qsizetype close{text.indexOf(u"</clipPath>"_s, match.capturedEnd())};
+        if (close < 0) {
+            at = match.capturedStart();
+            break;
+        }
+        QString shapes{text.sliced(match.capturedEnd(), close - match.capturedEnd())};
+        shapes.remove(paint);
+        out.append(open + u"><g fill=\"#fff\" stroke=\"none\">"_s + shapes + u"</g></mask>"_s);
+        at = close + qsizetype{11};
+    }
+    out.append(QStringView{text}.sliced(at));
+    return out.replace(reference, u"mask\\1"_s);
 }
 
 QString declared(const QString &text, const Element &element, const QString &property)

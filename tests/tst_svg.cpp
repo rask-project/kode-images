@@ -1,6 +1,8 @@
 #include "SvgSource.h"
 
 #include <QFile>
+#include <QImage>
+#include <QPainter>
 #include <QSvgRenderer>
 #include <QTest>
 
@@ -36,6 +38,7 @@ private slots:
     void readsElementsWhereTheyAre();
     void refusesBrokenXml();
     void drawsACopyWithIds();
+    void clipsAsAMask();
     void readsAndSetsColors();
     void replacesAColorEverywhere();
     void findsTheShapeClicked();
@@ -125,6 +128,29 @@ void TestSvg::findsTheShapeClicked()
     // Hidden: what is under it.
     QSvgRenderer hidden{svg::drawn(sample, *source, {7})};
     QCOMPARE(svg::elementAt(hidden, *source, {50, 50}, 4), 6);
+}
+
+void TestSvg::clipsAsAMask()
+{
+    const QString text{QStringLiteral(
+        R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">)svg"
+        R"svg(<defs><clipPath id="round"><rect width="100" height="100" rx="40" fill="red"/></clipPath></defs>)svg"
+        R"svg(<g clip-path="url(#round)"><rect width="100" height="100" fill="#00f"/></g></svg>)svg"
+    )};
+    const QString masked{svg::masked(text)};
+    QVERIFY(!masked.contains(QStringLiteral("clipPath")));
+    QVERIFY(masked.contains(QStringLiteral(R"svg(mask="url(#round)")svg")));
+    QSvgRenderer renderer{masked.toUtf8()};
+    QVERIFY(renderer.isValid());
+    QImage image{100, 100, QImage::Format_ARGB32_Premultiplied};
+    image.fill(Qt::transparent);
+    QPainter painter{&image};
+    renderer.render(&painter);
+    painter.end();
+    // The corner cut away, the middle drawn in its own color (the clip's red is not painted).
+    QCOMPARE(qAlpha(image.pixel(2, 2)), 0);
+    QCOMPARE(image.pixelColor(50, 50), QColor{Qt::blue});
+    QCOMPARE(svg::masked(QStringLiteral("<svg/>")), QStringLiteral("<svg/>"));
 }
 
 QTEST_GUILESS_MAIN(TestSvg)

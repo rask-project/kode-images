@@ -1,5 +1,7 @@
 #include "IconFile.h"
 
+#include "SvgSource.h"
+
 #include <QColorSpace>
 #include <QColorTransform>
 #include <QFileInfo>
@@ -78,7 +80,7 @@ void drawLayer(QPainter &painter, const QJsonObject &layer, const QByteArray &by
     painter.setOpacity(layer.value(QStringLiteral("opacity")).toDouble(1));
     painter.translate(translation.at(0).toDouble(), translation.at(1).toDouble());
     painter.scale(scale, scale);
-    if (QSvgRenderer svg{bytes}; svg.isValid()) {
+    if (QSvgRenderer svg{svg::masked(QString::fromUtf8(bytes)).toUtf8()}; svg.isValid()) {
         const QSizeF size{svg.defaultSize()};
         svg.render(&painter, QRectF{QPointF{-size.width() / 2, -size.height() / 2}, size});
     } else if (const QImage image{QImage::fromData(bytes)}; !image.isNull()) {
