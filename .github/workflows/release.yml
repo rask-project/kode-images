@@ -70,5 +70,7 @@ jobs:
         run: |
           FLAGS=(--latest)
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then FLAGS=(--prerelease --latest=false); fi
+          # Titled by the manifest's name ("Images 0.2.0").
+          NAME=$(jq -r .name kode-plugin.json)
           gh release create "$GITHUB_REF_NAME" out/* "${FLAGS[@]}" \
-            --title "Sort Lines ${GITHUB_REF_NAME#v}" --generate-notes
+            --title "$NAME ${GITHUB_REF_NAME#v}" --generate-notes
