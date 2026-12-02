@@ -32,6 +32,7 @@ private slots:
     void rotatesAndFlips();
     void cropsInsideTheImage();
     void resizes();
+    void reducesByBlocks();
     void undoesAndRedoes();
     void dropsTheOldestPastItsBudget();
 };
@@ -103,6 +104,26 @@ void TestImages::resizes()
     QCOMPARE(images::resized(sample(), QSize{}), sample());
 }
 
+void TestImages::reducesByBlocks()
+{
+    // Opaque red and transparent: the average is premultiplied, half red at half alpha.
+    QImage image{5, 3, QImage::Format_ARGB32};
+    image.fill(Qt::transparent);
+    for (qint32 y{0}; y < 3; ++y) {
+        image.setPixel(0, y, qRgba(255, 0, 0, 255));
+    }
+    const QImage half{images::reduced(image, 2)};
+    QCOMPARE(half.size(), QSize(3, 2));
+    QCOMPARE(half.format(), QImage::Format_ARGB32_Premultiplied);
+    QCOMPARE(half.pixelColor(0, 0).alpha(), 127);
+    QCOMPARE(half.pixelColor(0, 0).red(), 255);
+    // The last row, one pixel tall: averaged over it alone.
+    QCOMPARE(half.pixelColor(0, 1).red(), 255);
+    QCOMPARE(half.pixelColor(0, 1).alpha(), 127);
+    QCOMPARE(half.pixelColor(2, 1).alpha(), 0);
+    QCOMPARE(images::reduced(image, 1), image);
+}
+
 void TestImages::undoesAndRedoes()
 {
     images::History history{1'000'000};
@@ -146,6 +167,16 @@ void TestImages::dropsTheOldestPastItsBudget()
     QCOMPARE(undone, 2);
     // What was saved is gone: modified whatever is shown.
     QVERIFY(history.modified());
+
+    // Larger than the budget alone, the last step still undoes.
+    images::History small{image.sizeInBytes() / 2};
+    small.reset(image);
+    small.push(images::rotated(image, 1));
+    small.push(images::rotated(image, 2));
+    QVERIFY(small.canUndo());
+    small.undo();
+    QVERIFY(!small.canUndo());
+    QCOMPARE(small.current().size(), images::rotated(image, 1).size());
 }
 
 QTEST_GUILESS_MAIN(TestImages)

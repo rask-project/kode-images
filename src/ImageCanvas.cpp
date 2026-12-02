@@ -1,9 +1,20 @@
 #include "ImageCanvas.h"
 
+#include "ImageOps.h"
+
 #include <QQuickWindow>
 #include <QSGImageNode>
 
+#include <cmath>
 #include <memory>
+
+namespace
+{
+
+// The smallest texture: a 64th of the image.
+constexpr qreal smallestLevel{1.0 / 64};
+
+} // namespace
 
 ImageCanvas::ImageCanvas(QQuickItem *parent) : QQuickItem{parent}
 {
@@ -34,6 +45,30 @@ void ImageCanvas::setPixelated(bool pixelated)
     update();
 }
 
+void ImageCanvas::setZoom(qreal zoom)
+{
+    if (qFuzzyCompare(m_zoom, zoom)) {
+        return;
+    }
+    m_zoom = zoom;
+    emit zoomChanged();
+    if (!qFuzzyCompare(level(), m_level)) {
+        m_flags |= ImageChanged;
+        update();
+    }
+}
+
+qreal ImageCanvas::level() const
+{
+    const qreal ratio{window() != nullptr ? window()->effectiveDevicePixelRatio() : 1};
+    const qreal shown{m_zoom * ratio};
+    if (pixelated() || shown >= 1 || shown <= 0) {
+        return 1;
+    }
+    // At most twice the screen's pixels: smooth enough without mipmaps.
+    return std::max(smallestLevel, std::exp2(std::ceil(std::log2(shown))));
+}
+
 void ImageCanvas::imageChanged()
 {
     m_flags |= ImageChanged;
@@ -58,9 +93,8 @@ QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData * /*data
         m_flags |= ImageChanged;
     }
     if ((m_flags & ImageChanged) != 0U) {
-        node->setTexture(window()->createTextureFromImage(image, QQuickWindow::TextureHasMipmaps));
-        // Mipmaps serve only when shrunk; pixelated is only when enlarged, so this never changes.
-        node->setMipmapFiltering(QSGTexture::Linear);
+        m_level = level();
+        node->setTexture(window()->createTextureFromImage(images::reduced(image, qRound(1 / m_level))));
         m_flags &= ~ImageChanged;
     }
     node->setFiltering(pixelated() ? QSGTexture::Nearest : QSGTexture::Linear);

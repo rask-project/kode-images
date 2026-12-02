@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <span>
 #include <utility>
 
 namespace images
@@ -118,6 +119,73 @@ QImage resized(const QImage &image, const QSize &size)
     return image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
+namespace
+{
+
+// Adds line `y`'s pixels, premultiplied, to the sums of their blocks (four channels each).
+void addLine(const QImage &image, qint32 y, qint32 factor, QList<quint64> &sums)
+{
+    const std::span<const QRgb> line{
+        reinterpret_cast<const QRgb *>(image.constScanLine(y)),
+        static_cast<std::size_t>(image.width())
+    };
+    const bool premultiply{image.format() == QImage::Format_ARGB32};
+    const bool opaque{image.format() == QImage::Format_RGB32};
+    for (qint32 x{0}; x < image.width(); ++x) {
+        const QRgb pixel{
+            premultiply ? qPremultiply(line[static_cast<std::size_t>(x)]) : line[static_cast<std::size_t>(x)]
+        };
+        const qsizetype at{qsizetype{x / factor} * 4};
+        sums[at] += static_cast<quint64>(qRed(pixel));
+        sums[at + 1] += static_cast<quint64>(qGreen(pixel));
+        sums[at + 2] += static_cast<quint64>(qBlue(pixel));
+        sums[at + 3] += opaque ? 255U : static_cast<quint64>(qAlpha(pixel));
+    }
+}
+
+} // namespace
+
+QImage reduced(const QImage &image, qint32 factor)
+{
+    const QImage::Format format{image.format()};
+    const bool readable{
+        format == QImage::Format_ARGB32 || format == QImage::Format_ARGB32_Premultiplied ||
+        format == QImage::Format_RGB32
+    };
+    if (factor <= 1 || image.isNull()) {
+        return image;
+    }
+    const QSize size{(image.width() + factor - 1) / factor, (image.height() + factor - 1) / factor};
+    if (!readable) {
+        return image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+    QImage out{size, QImage::Format_ARGB32_Premultiplied};
+    QList<quint64> sums(qsizetype{size.width()} * 4);
+    for (qint32 row{0}; row < size.height(); ++row) {
+        std::ranges::fill(sums, 0U);
+        const qint32 top{row * factor};
+        const qint32 bottom{std::min(top + factor, image.height())};
+        for (qint32 y{top}; y < bottom; ++y) {
+            addLine(image, y, factor, sums);
+        }
+        const std::span<QRgb> line{reinterpret_cast<QRgb *>(out.scanLine(row)), static_cast<std::size_t>(size.width())};
+        for (qint32 x{0}; x < size.width(); ++x) {
+            const quint64 count{
+                static_cast<quint64>(bottom - top) *
+                static_cast<quint64>(std::min(factor, image.width() - (x * factor)))
+            };
+            const qsizetype at{qsizetype{x} * 4};
+            line[static_cast<std::size_t>(x)] = qRgba(
+                static_cast<qint32>(sums.at(at) / count),
+                static_cast<qint32>(sums.at(at + 1) / count),
+                static_cast<qint32>(sums.at(at + 2) / count),
+                static_cast<qint32>(sums.at(at + 3) / count)
+            );
+        }
+    }
+    return out;
+}
+
 void History::reset(QImage image)
 {
     m_states.clear();
@@ -139,7 +207,8 @@ void History::push(QImage image)
             return sum + state.sizeInBytes();
         });
     }};
-    while (m_index > 0 && bytes() > m_budget) {
+    // One step back always stays: a large photo's edit can be undone.
+    while (m_index > 1 && bytes() > m_budget) {
         m_states.removeFirst();
         --m_index;
         m_saved = m_saved > 0 ? m_saved - 1 : -1;

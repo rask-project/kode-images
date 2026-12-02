@@ -1,7 +1,7 @@
 {
   "id": "images",
   "name": "Images",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Images in a split instead of the system's app: zoom, rotate, flip, crop, resize and adjust, then save or export; SVGs previewed beside their source, their colors edited; Icon Composer icons in every appearance, their layers edited.",
   "repository": "https://github.com/rask-project/kode-images",
   "license": "MIT",

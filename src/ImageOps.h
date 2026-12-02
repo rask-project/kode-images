@@ -38,8 +38,12 @@ struct Decoded {
 // The part of `area` inside it; itself when none.
 [[nodiscard]] QImage cropped(const QImage &image, const QRect &area);
 [[nodiscard]] QImage resized(const QImage &image, const QSize &size);
+// `factor` times smaller (each pixel the average of a block), premultiplied:
+// read line by line, without a copy of the whole image (a texture of a large photo).
+[[nodiscard]] QImage reduced(const QImage &image, qint32 factor);
 
-// Undo and redo over whole images, the oldest dropped past `budget` bytes.
+// Undo and redo over whole images, the oldest dropped past `budget` bytes
+// (the last step kept whatever its size).
 class History
 {
 public:

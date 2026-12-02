@@ -110,6 +110,8 @@ private:
     // The copy brought up to date, then rendered (soon: edits come in bursts).
     void scheduleRender();
     void render();
+    // The renditions waiting, a few at a time (each ictool is a large process).
+    void renderQueued();
     void renderOne(const QString &rendition, const QString &output, qint32 pixels, quint64 generation);
     [[nodiscard]] QString copyPath() const;
     [[nodiscard]] bool writeCopy() const;
@@ -122,12 +124,16 @@ private:
     // The icon at each step, the current one at m_at; m_saved: the one in the file.
     QList<QJsonObject> m_history;
     QHash<QString, QByteArray> m_assets;
+    // Renditions waiting for an ictool: each one's name and output.
+    QList<std::pair<QString, QString>> m_queue;
     std::unique_ptr<QTemporaryDir> m_copy;
     QTimer m_renderTimer;
     qsizetype m_at{0};
     qsizetype m_saved{0};
     // Images still being read.
     qsizetype m_pending{0};
+    // ictools running.
+    qsizetype m_running{0};
     // Bumped by each load and render: older answers are dropped.
     quint64 m_generation{0};
     quint64 m_rendered{0};

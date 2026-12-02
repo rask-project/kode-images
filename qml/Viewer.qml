@@ -681,6 +681,7 @@ FocusScope {
                         anchors.fill: parent
                         editor: imageEditor
                         pixelated: root.shownZoom >= 3
+                        zoom: root.shownZoom
                         visible: !effect.visible
                     }
                     MultiEffect {

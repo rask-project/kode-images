@@ -5,22 +5,33 @@
 #include <Kode/Sdk/Files.h>
 
 #include <QPainter>
+#include <QQuickWindow>
+#include <QSGImageNode>
 
+#include <memory>
 
 namespace
 {
 
 // Read again this long after the last edit.
 constexpr qint32 readDelay{120};
+// A zoom is drawn again this long after its last step.
+constexpr qint32 settleDelay{100};
+// Drawn past the view by this part of it on each side: scrolling that far draws nothing.
+constexpr qreal marginPart{0.125};
 
 } // namespace
 
-SvgPreview::SvgPreview(QQuickItem *parent) : QQuickPaintedItem{parent}
+SvgPreview::SvgPreview(QQuickItem *parent) : QQuickItem{parent}
 {
+    setFlag(ItemHasContents);
     m_reading.setSingleShot(true);
     m_reading.setInterval(readDelay);
     connect(&m_reading, &QTimer::timeout, this, &SvgPreview::read);
-    connect(&m_renderer, &QSvgRenderer::repaintNeeded, this, [this] { update(); });
+    m_settling.setSingleShot(true);
+    m_settling.setInterval(settleDelay);
+    connect(&m_settling, &QTimer::timeout, this, &QQuickItem::polish);
+    connect(&m_renderer, &QSvgRenderer::repaintNeeded, this, &SvgPreview::redraw);
 }
 
 void SvgPreview::setDocument(kode::sdk::DocumentRef *document)
@@ -46,6 +57,8 @@ void SvgPreview::setZoom(qreal zoom)
     }
     m_zoom = zoom;
     emit zoomChanged();
+    // Stretched meanwhile.
+    m_settling.start();
     update();
 }
 
@@ -56,6 +69,7 @@ void SvgPreview::setOrigin(QPointF origin)
     }
     m_origin = origin;
     emit originChanged();
+    polish();
     update();
 }
 
@@ -89,18 +103,81 @@ void SvgPreview::draw()
     }
     emit sourceChanged();
     emit selectionChanged();
+    redraw();
+}
+
+void SvgPreview::redraw()
+{
+    m_flags |= Stale;
+    polish();
     update();
 }
 
-void SvgPreview::paint(QPainter *painter)
+void SvgPreview::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry)
 {
-    if (!m_renderer.isValid()) {
+    QQuickItem::geometryChange(newGeometry, oldGeometry);
+    polish();
+}
+
+void SvgPreview::updatePolish()
+{
+    const QRectF image{QPointF{}, m_size * m_zoom};
+    const QRectF visible{QRectF{-m_origin, size()}.intersected(image)};
+    if (!m_renderer.isValid() || visible.isEmpty() || window() == nullptr) {
         return;
     }
-    painter->setRenderHint(QPainter::Antialiasing);
-    painter->translate(m_origin);
-    painter->scale(m_zoom, m_zoom);
-    m_renderer.render(painter, QRectF{QPointF{}, m_size});
+    const bool drawn{m_tileZoom > 0 && (m_flags & Stale) == 0U};
+    if (drawn && (m_settling.isActive() || (qFuzzyCompare(m_tileZoom, m_zoom) && m_tileRect.contains(visible)))) {
+        return;
+    }
+    const qreal margin{std::max(width(), height()) * marginPart};
+    const QRectF area{QRectF{visible.adjusted(-margin, -margin, margin, margin).intersected(image).toAlignedRect()}};
+    const qreal ratio{window()->effectiveDevicePixelRatio()};
+    QImage tile{(area.size() * ratio).toSize(), QImage::Format_ARGB32_Premultiplied};
+    if (tile.isNull()) {
+        return;
+    }
+    tile.fill(Qt::transparent);
+    {
+        QPainter painter{&tile};
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.scale(ratio, ratio);
+        painter.translate(-area.topLeft());
+        painter.scale(m_zoom, m_zoom);
+        m_renderer.render(&painter, QRectF{QPointF{}, m_size});
+    }
+    m_tile = std::move(tile);
+    m_tileRect = area;
+    m_tileZoom = m_zoom;
+    m_flags |= TileChanged;
+    m_flags &= ~Stale;
+    update();
+}
+
+QSGNode *SvgPreview::updatePaintNode(QSGNode *old, UpdatePaintNodeData * /*data*/)
+{
+    std::unique_ptr<QSGImageNode> node{static_cast<QSGImageNode *>(old)};
+    if (m_tileZoom <= 0 || !m_renderer.isValid()) {
+        return nullptr;
+    }
+    if (node == nullptr) {
+        node.reset(window()->createImageNode());
+        node->setOwnsTexture(true);
+        node->setFiltering(QSGTexture::Linear);
+    }
+    if ((m_flags & TileChanged) != 0U) {
+        node->setTexture(window()->createTextureFromImage(m_tile));
+        // Its pixels are the texture's now.
+        m_tile = QImage{};
+        m_flags &= ~TileChanged;
+    }
+    if (node->texture() == nullptr) {
+        return nullptr;
+    }
+    // While zooming, the last drawing stretched.
+    const qreal stretch{m_zoom / m_tileZoom};
+    node->setRect(QRectF{m_origin + (m_tileRect.topLeft() * stretch), m_tileRect.size() * stretch});
+    return node.release();
 }
 
 QVariantList SvgPreview::layers() const

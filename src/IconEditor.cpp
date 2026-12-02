@@ -19,6 +19,8 @@ constexpr qint32 renderDelay{60};
 // One rendition fills the split; several share it.
 constexpr qint32 alonePixels{1024};
 constexpr qint32 sharedPixels{512};
+// ictools at once: six renditions each in its own would take that many large processes.
+constexpr qsizetype renderingAtOnce{2};
 
 QUrl child(const QUrl &folder, const QString &name)
 {
@@ -242,12 +244,23 @@ void IconEditor::render()
         return;
     }
     const quint64 generation{++m_rendered};
-    const qint32 pixels{m_wanted.size() > 1 ? sharedPixels : alonePixels};
+    // An older render's renditions are not wanted any more.
+    m_queue.clear();
     for (const QString &rendition : m_wanted) {
-        const QString output{
+        m_queue.emplace_back(
+            rendition,
             QDir{m_copy->path()}.filePath(QStringLiteral("render-%1-%2.png").arg(generation).arg(rendition))
-        };
-        renderOne(rendition, output, pixels, generation);
+        );
+    }
+    renderQueued();
+}
+
+void IconEditor::renderQueued()
+{
+    const qint32 pixels{m_wanted.size() > 1 ? sharedPixels : alonePixels};
+    while (m_running < renderingAtOnce && !m_queue.isEmpty()) {
+        const auto [rendition, output]{m_queue.takeFirst()};
+        renderOne(rendition, output, pixels, m_rendered);
     }
 }
 
@@ -272,13 +285,24 @@ void IconEditor::renderOne(const QString &rendition, const QString &output, qint
         return;
     }
     auto *const process{std::make_unique<QProcess>(this).release()};
-    connect(process, &QProcess::finished, this, [process, shown](qint32 code, QProcess::ExitStatus status) {
+    ++m_running;
+    connect(process, &QProcess::finished, this, [this, process, shown](qint32 code, QProcess::ExitStatus status) {
         process->deleteLater();
+        --m_running;
         if (code == 0 && status == QProcess::NormalExit) {
             shown();
         }
+        renderQueued();
     });
-    connect(process, &QProcess::errorOccurred, process, &QObject::deleteLater);
+    // Not started: no finished() comes.
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) {
+            return;
+        }
+        process->deleteLater();
+        --m_running;
+        renderQueued();
+    });
     process->start(
         tool,
         {copyPath(), QStringLiteral("--export-image"), QStringLiteral("--output-file"), output,

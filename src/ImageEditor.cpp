@@ -14,8 +14,8 @@
 namespace
 {
 
-// Bytes of undo kept (whole images): the oldest steps go first.
-constexpr qint64 historyBudget{512LL * 1024 * 1024};
+// Bytes of undo kept (whole images): the oldest steps go first, one always kept.
+constexpr qint64 historyBudget{128LL * 1024 * 1024};
 
 // Runs `work` on a worker, then `done` with its result on the GUI thread unless `editor` went.
 template <typename Work, typename Done> void onWorker(ImageEditor *editor, Work work, Done done)

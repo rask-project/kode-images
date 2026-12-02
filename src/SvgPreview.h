@@ -4,17 +4,20 @@
 
 #include <Kode/Sdk/DocumentRef.h>
 
+#include <QImage>
 #include <QPointer>
-#include <QQuickPaintedItem>
+#include <QQuickItem>
 #include <QSvgRenderer>
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // A document's SVG drawn at any zoom (the part in view: `origin` is where
-// the image's corner is in the item), as it is edited; an element chosen by
+// the image's corner is in the item), as it is edited: drawn once into a
+// texture a little larger than the view, which scrolling moves and zooming
+// stretches until it settles; an element chosen by
 // a click, its colors changed in the text (one undo step each, Kode's).
 // Coordinates "in the image" are its pixels at 1:1 (`imageSize`).
-class SvgPreview : public QQuickPaintedItem
+class SvgPreview : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
@@ -71,8 +74,6 @@ public:
     // Drawn at `scale` times its size into a PNG at `file`: exported(error).
     Q_INVOKABLE void exportPng(const QUrl &file, qreal scale);
 
-    void paint(QPainter *painter) override;
-
 signals:
     void documentChanged();
     void zoomChanged();
@@ -81,9 +82,20 @@ signals:
     void selectionChanged();
     void exported(const QString &error);
 
+protected:
+    void updatePolish() override;
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override;
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+
 private:
+    static constexpr quint32 TileChanged{1U};
+    // What is drawn is out of date (the text, an animation).
+    static constexpr quint32 Stale{2U};
+
     void read();
     void draw();
+    // What is drawn is out of date: drawn again.
+    void redraw();
     [[nodiscard]] QString declared(const QString &property) const;
     [[nodiscard]] QRectF areaOf(qint32 index) const;
     [[nodiscard]] QPointF inViewBox(QPointF point) const;
@@ -92,6 +104,11 @@ private:
     svg::Source m_source;
     QSvgRenderer m_renderer;
     QTimer m_reading;
+    // A zoom drawn again once it stops changing.
+    QTimer m_settling;
+    // Drawn, until it becomes the texture; and where, in the zoomed image's coordinates, at which zoom (0: none).
+    QImage m_tile;
+    QRectF m_tileRect;
     QPointer<kode::sdk::DocumentRef> m_document;
     QMetaObject::Connection m_changed;
     // The text read, and its version: edits are made against it.
@@ -102,5 +119,7 @@ private:
     QPointF m_origin;
     qint64 m_version{-1};
     qreal m_zoom{1};
+    qreal m_tileZoom{0};
     qint32 m_selected{-1};
+    quint32 m_flags{0};
 };
