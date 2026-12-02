@@ -39,6 +39,7 @@ jobs:
           target: desktop
           arch: clang_64
           aqtversion: ${{ env.AQT_VERSION }}
+          modules: qtimageformats # icns, WebP, TIFF: what Kode bundles
           cache: true
 
       - name: Install tools
