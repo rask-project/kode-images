@@ -1,86 +1,44 @@
 #pragma once
 
-#include "SvgSource.h"
-
-#include <Kode/Sdk/DocumentRef.h>
-
 #include <QImage>
 #include <QPointer>
 #include <QQuickItem>
-#include <QSvgRenderer>
+#include <QQuickPaintedItem>
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
-// A document's SVG drawn at any zoom (the part in view: `origin` is where
-// the image's corner is in the item), as it is edited: drawn once into a
-// texture a little larger than the view, which scrolling moves and zooming
-// stretches until it settles; an element chosen by
-// a click, its colors changed in the text (one undo step each, Kode's).
-// Coordinates "in the image" are its pixels at 1:1 (`imageSize`).
+class SvgModel;
+
+// A model's SVG drawn at any zoom (the part in view: `origin` is where the
+// image's corner is in the item): drawn once into a texture a little larger
+// than the view, which scrolling moves and zooming stretches until it
+// settles. Drawn by Qt's renderer, or by the system's (`system`: CSS and
+// filters Qt does not draw).
 class SvgPreview : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(kode::sdk::DocumentRef *document READ document WRITE setDocument NOTIFY documentChanged)
+    Q_PROPERTY(SvgModel *model READ model WRITE setModel NOTIFY modelChanged)
     Q_PROPERTY(qreal zoom READ zoom WRITE setZoom NOTIFY zoomChanged)
     Q_PROPERTY(QPointF origin READ origin WRITE setOrigin NOTIFY originChanged)
-    Q_PROPERTY(bool ready READ ready NOTIFY sourceChanged)
-    // Why it cannot be drawn (not well-formed); empty: it can.
-    Q_PROPERTY(QString error READ error NOTIFY sourceChanged)
-    Q_PROPERTY(QSizeF imageSize READ imageSize NOTIFY sourceChanged)
-    // The groups and drawn elements, in order: {index, label, name, depth, hidden}.
-    Q_PROPERTY(QVariantList layers READ layers NOTIFY sourceChanged)
-    // The colors the text uses, by first use.
-    Q_PROPERTY(QVariantList colors READ colors NOTIFY sourceChanged)
-    // The element chosen (-1: none), its area in the image, name, and what it declares.
-    Q_PROPERTY(qint32 selected READ selected WRITE setSelected NOTIFY selectionChanged)
-    Q_PROPERTY(QRectF selectedArea READ selectedArea NOTIFY selectionChanged)
-    Q_PROPERTY(QString selectedName READ selectedName NOTIFY selectionChanged)
-    Q_PROPERTY(QString fill READ fill NOTIFY selectionChanged)
-    Q_PROPERTY(QString stroke READ stroke NOTIFY selectionChanged)
+    Q_PROPERTY(bool system READ system WRITE setSystem NOTIFY systemChanged)
 public:
     explicit SvgPreview(QQuickItem *parent = nullptr);
 
-    [[nodiscard]] kode::sdk::DocumentRef *document() const { return m_document.data(); }
-    void setDocument(kode::sdk::DocumentRef *document);
+    [[nodiscard]] SvgModel *model() const { return m_model.data(); }
+    void setModel(SvgModel *model);
     [[nodiscard]] qreal zoom() const noexcept { return m_zoom; }
     void setZoom(qreal zoom);
     [[nodiscard]] QPointF origin() const noexcept { return m_origin; }
     void setOrigin(QPointF origin);
-    [[nodiscard]] bool ready() const { return m_renderer.isValid(); }
-    [[nodiscard]] QString error() const { return m_error; }
-    [[nodiscard]] QSizeF imageSize() const { return m_size; }
-    [[nodiscard]] QVariantList layers() const;
-    [[nodiscard]] QVariantList colors() const;
-    [[nodiscard]] qint32 selected() const noexcept { return m_selected; }
-    void setSelected(qint32 selected);
-    [[nodiscard]] QRectF selectedArea() const;
-    [[nodiscard]] QString selectedName() const;
-    [[nodiscard]] QString fill() const { return declared(QStringLiteral("fill")); }
-    [[nodiscard]] QString stroke() const { return declared(QStringLiteral("stroke")); }
-
-    // The drawn element at `point` in the image, the topmost; -1: none.
-    Q_INVOKABLE [[nodiscard]] qint32 elementAt(QPointF point);
-    // The group around the element chosen.
-    Q_INVOKABLE void selectParent();
-    // The chosen element's `property` (fill, stroke) as `color`.
-    Q_INVOKABLE void setColor(const QString &property, const QColor &color);
-    // Every use of `from` in the text as `to`.
-    Q_INVOKABLE void replaceColor(const QColor &from, const QColor &to);
-    // A declared value as a color: invalid for none, url(#…), currentColor, inherited.
-    Q_INVOKABLE [[nodiscard]] QColor colorOf(const QString &value) const { return QColor::fromString(value); }
-    // Shown or not here, the text left as it is.
-    Q_INVOKABLE void toggleHidden(qint32 index);
-    // Drawn at `scale` times its size into a PNG at `file`: exported(error).
-    Q_INVOKABLE void exportPng(const QUrl &file, qreal scale);
+    [[nodiscard]] bool system() const noexcept { return m_system; }
+    void setSystem(bool system);
 
 signals:
-    void documentChanged();
+    void modelChanged();
     void zoomChanged();
     void originChanged();
-    void sourceChanged();
-    void selectionChanged();
-    void exported(const QString &error);
+    void systemChanged();
 
 protected:
     void updatePolish() override;
@@ -92,34 +50,38 @@ private:
     // What is drawn is out of date (the text, an animation).
     static constexpr quint32 Stale{2U};
 
-    void read();
-    void draw();
-    // What is drawn is out of date: drawn again.
     void redraw();
-    [[nodiscard]] QString declared(const QString &property) const;
-    [[nodiscard]] QRectF areaOf(qint32 index) const;
-    [[nodiscard]] QPointF inViewBox(QPointF point) const;
-    void apply(QList<svg::TextEdit> edits);
 
-    svg::Source m_source;
-    QSvgRenderer m_renderer;
-    QTimer m_reading;
-    // A zoom drawn again once it stops changing.
     QTimer m_settling;
     // Drawn, until it becomes the texture; and where, in the zoomed image's coordinates, at which zoom (0: none).
     QImage m_tile;
     QRectF m_tileRect;
-    QPointer<kode::sdk::DocumentRef> m_document;
-    QMetaObject::Connection m_changed;
-    // The text read, and its version: edits are made against it.
-    QString m_text;
-    QString m_error;
-    QList<qint32> m_hidden;
-    QSizeF m_size;
+    QPointer<SvgModel> m_model;
+    QMetaObject::Connection m_drawing;
     QPointF m_origin;
-    qint64 m_version{-1};
     qreal m_zoom{1};
     qreal m_tileZoom{0};
-    qint32 m_selected{-1};
     quint32 m_flags{0};
+    bool m_system{false};
+};
+
+// A model's SVG at the item's size (kept in proportion), as an icon shows at small sizes.
+class SvgThumbnail : public QQuickPaintedItem
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(SvgModel *model READ model WRITE setModel NOTIFY modelChanged)
+public:
+    explicit SvgThumbnail(QQuickItem *parent = nullptr);
+
+    [[nodiscard]] SvgModel *model() const { return m_model.data(); }
+    void setModel(SvgModel *model);
+    void paint(QPainter *painter) override;
+
+signals:
+    void modelChanged();
+
+private:
+    QPointer<SvgModel> m_model;
+    QMetaObject::Connection m_drawing;
 };

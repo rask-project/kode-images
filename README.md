@@ -30,11 +30,33 @@ makes the small edits an image in a project needs.
   Saving leaves out the file's metadata (camera, place): an **EXIF** tag
   in the bar says it has some, and its menu removes it.
 - **SVG**: drawn sharp at any zoom, beside its text (**View > Show
-  Source**, ⌥⌘↩, or the split's `</>` button; another split shows both).
-  Click a shape to choose it (Escape: its group); the inspector changes its
-  fill and stroke, replaces a color everywhere it is used, lists the groups
-  and shapes (hidden while looking), and exports PNG at 1×–3×. Every change
-  is an edit of the text: Kode's Undo and Save.
+  Source**, ⌥⌘↩, or the split's `</>` button; another split shows both), and
+  edited as a drawing app would ([docs/SVG.md](docs/SVG.md)):
+  - choose a shape (⇧: several, or sweep a rectangle; ⌥click: the one
+    below; Tab: the next; Escape: its group), its lines banded in the
+    source, the source's caret choosing the element it is in;
+  - move it (a drag, the arrows; snapped to the other shapes and the
+    pixels), resize and turn it (handles), Delete, Duplicate ⌘D, Copy, Cut,
+    Paste (as SVG, other apps too), order (⌘] ⌘[), Group ⌘G, Ungroup,
+    flip, align, distribute, Apply Transform;
+  - draw rectangles, ellipses, lines and text (R, O, L, T; a text typed
+    where it is drawn: a double click on it); a path's points
+    (Return, or a double click) dragged, added and removed; unite,
+    subtract, intersect, exclude; Outline Stroke, Convert to Path;
+  - the inspector (its edge dragged wider): fill and stroke (where an inherited one comes from),
+    stroke width, ends, joins and dashes, opacity, place and size, id
+    (renamed with its references), label, the element's attributes, a
+    text's content and font, a gradient's stops, the colors used (one
+    replaced everywhere), the icon at 16–64 on light and dark, the layers
+    (hidden while looking, dragged to reorder);
+  - the pixel grid, rulers, ⌥ measures to the shape under the pointer,
+    backgrounds; the canvas (Fit to Content, Size, Center), Make
+    Monochrome (`currentColor`), Optimize…, title and description, what
+    Qt does not draw (and **Draw with macOS** for CSS and filters);
+  - export PNG at 1×–3× (or all three) and ICNS; copy as PNG, SVG or a
+    data URI.
+
+  Every change is an edit of the text: Kode's Undo and Save.
 
   ![An SVG in Kode: a group chosen, its fill in the inspector, the colors used and the layers listed](docs/images/svg.png)
 - **Icon Composer icons** (`.icon`): drawn by Apple's renderer, the
@@ -53,7 +75,7 @@ makes the small edits an image in a project needs.
 ## Installing
 
 Each release's `kode-plugin-images-<version>-macos-arm64.zip` (GitHub
-Releases): Settings > Plugins > Install…. Needs a Kode with SDK 1.3 (previews: SVG).
+Releases): Settings > Plugins > Install…. Needs a Kode with SDK 1.12 (the SVG editor's link to its source).
 
 ## Building
 
@@ -94,21 +116,32 @@ publishes the zip and its SHA-256 on a GitHub Release.
   (a `MultiEffect` shown live, grabbed into the image when applied),
   `MarkupLayer` (marks in the image's pixels until applied); the sheets
   `ExportSheet`, `CanvasSheet`, `ResizeSheet` (Rask's `Sheet`).
-- `qml/SvgViewer.qml`, `qml/SvgInspector.qml`: an SVG's preview
-  (`ViewerRef.document`: its text) and the inspector.
+- `qml/SvgViewer.qml`: an SVG's preview and editor (`ViewerRef.document`:
+  its text; tools, keys, dragging); `SvgBar` (its menus), `SvgOverlay`
+  (outlines, handles, a path's points, guides, measures, the pixel grid),
+  `SvgRuler`, `SvgInspector`, the sheets `SvgOptimizeSheet`,
+  `SvgCanvasSheet`, `SvgDocumentSheet`.
 - `src/ImageEditor`: the file read and written through the SDK's `Files`,
   decoded and encoded on a worker, the edits and their history, an
   animation played.
 - `src/ImageCanvas`: the image as a mipmapped texture (sharp pixels when
   zoomed in).
-- `src/SvgPreview`: an SVG drawn at the zoom (the part in view), an element
-  chosen, colors edited in the text.
+- `src/SvgModel*`: an SVG's document for the editor: its reading (what
+  Qt does not draw), the selection and its band in the source, every edit
+  as one edit of the text (`SvgModelEdit`: arranging and moving;
+  `SvgModelShapes`: drawing, paths, booleans; `SvgModelIcons`: the canvas,
+  exporting, optimizing).
+- `src/SvgPreview`: a model drawn at the zoom (the part in view, by Qt or
+  by macOS: `src/SvgSystem.mm`), and `SvgThumbnail` at an icon's size.
 - `qml/IconViewer.qml`, `qml/IconInspector.qml`, `src/IconEditor`: an
   `.icon` read into a copy, rendered by `ictool`, `icon.json` edited.
-- `src/ImageOps`, `src/ImageTools`, `src/SvgSource`, `src/IconFile`: what needs no Kode:
+- `src/ImageOps`, `src/ImageTools`, `src/SvgSource`, `src/SvgPath`,
+  `src/SvgEdit`, `src/SvgOptimize`, `src/IconFile`: what needs no Kode:
   decoding, encoding, the edits, icons, the undo history; an SVG's elements
-  where they are in its text, a click's shape, the color edits.
-- `tests/`: `ImageOps`', `ImageTools`', `SvgSource`'s and `IconFile`'s tests.
+  where they are in its text, a click's shape, its paths and transforms,
+  the edits of its text (copying, pasting, grouping, ordering), optimizing.
+- `tests/`: their tests, and `tst_svgmodel` (`SvgModel` over a stand-in
+  Kode).
 - `tools/fetch-sdk.sh`: Kode's SDK from its releases.
 - `.github/workflows/`: `ci.yml` (build, tests, qmllint, the zip as an
   artifact) and `release.yml` (a `v*` tag: the zip on a GitHub Release).

@@ -20,14 +20,7 @@ QString sampleText()
 
 const QString sample{sampleText()};
 
-QString applied(QString text, QList<svg::TextEdit> edits)
-{
-    std::ranges::sort(edits, std::ranges::greater{}, &svg::TextEdit::position);
-    for (const svg::TextEdit &edit : edits) {
-        text.replace(edit.position, edit.count, edit.text);
-    }
-    return text;
-}
+using svg::applied;
 
 } // namespace
 
@@ -42,6 +35,8 @@ private slots:
     void readsAndSetsColors();
     void replacesAColorEverywhere();
     void findsTheShapeClicked();
+    void removesAnElement();
+    void movesAnElement();
 };
 
 void TestSvg::readsElementsWhereTheyAre()
@@ -52,7 +47,20 @@ void TestSvg::readsElementsWhereTheyAre()
     for (const svg::Element &element : source->elements) {
         names << element.name;
     }
-    QCOMPARE(names, (QStringList{u"svg"_s, u"style"_s, u"defs"_s, u"linearGradient"_s, u"stop"_s, u"g"_s, u"rect"_s, u"circle"_s, u"path"_s}));
+    QCOMPARE(
+        names,
+        (QStringList{
+            u"svg"_s,
+            u"style"_s,
+            u"defs"_s,
+            u"linearGradient"_s,
+            u"stop"_s,
+            u"g"_s,
+            u"rect"_s,
+            u"circle"_s,
+            u"path"_s
+        })
+    );
     const svg::Element &rect{source->elements.at(6)};
     QCOMPARE(sample.sliced(rect.start, rect.end - rect.start), uR"(<rect width="100" height="100" fill="#f00"/>)"_s);
     QCOMPARE(rect.parent, 5);
@@ -80,7 +88,9 @@ void TestSvg::drawsACopyWithIds()
     QVERIFY(renderer.elementExists(u"layer"_s));
     // The circle's bounds in its parent's space.
     QCOMPARE(renderer.boundsOnElement(source->elements.at(7).id).center(), QPointF(50, 50));
-    QVERIFY(QString::fromUtf8(svg::drawn(sample, *source, {6})).contains(uR"(<rect id="kode-6" display="none" width)"_s));
+    QVERIFY(
+        QString::fromUtf8(svg::drawn(sample, *source, {6})).contains(uR"(<rect id="kode-6" display="none" width)"_s)
+    );
 }
 
 void TestSvg::readsAndSetsColors()
@@ -128,6 +138,61 @@ void TestSvg::findsTheShapeClicked()
     // Hidden: what is under it.
     QSvgRenderer hidden{svg::drawn(sample, *source, {7})};
     QCOMPARE(svg::elementAt(hidden, *source, {50, 50}, 4), 6);
+}
+
+void TestSvg::removesAnElement()
+{
+    const auto source{svg::parse(sample)};
+    QVERIFY(source);
+    const svg::Element &group{source->elements.at(5)};
+    QVERIFY(sample.sliced(group.start, group.close - group.start).endsWith(u"</g>"_s));
+    QCOMPARE(
+        sample.sliced(source->elements.at(6).start, source->elements.at(6).close - source->elements.at(6).start),
+        uR"(<rect width="100" height="100" fill="#f00"/>)"_s
+    );
+
+    // Alone on its lines: they go too.
+    const QString withoutGroup{applied(sample, {svg::remove(sample, group)})};
+    QVERIFY(!withoutGroup.contains(u"<g"_s));
+    QVERIFY(!withoutGroup.contains(u"<rect"_s));
+    QVERIFY(withoutGroup.contains(u"</defs>\n  <path"_s));
+    QVERIFY(svg::parse(withoutGroup));
+
+    // Beside others on its line: only itself.
+    const QString inline_{uR"(<svg xmlns="http://www.w3.org/2000/svg"><rect/><circle r="1"></circle></svg>)"_s};
+    const auto shapes{svg::parse(inline_)};
+    QVERIFY(shapes);
+    const QList<svg::TextEdit> removal{svg::remove(inline_, shapes->elements.at(2))};
+    const QString kept{uR"(<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>)"_s};
+    QCOMPARE(applied(inline_, removal), kept);
+}
+
+void TestSvg::movesAnElement()
+{
+    const QString text{
+        uR"svg(<svg xmlns="http://www.w3.org/2000/svg"><rect/><circle transform="translate(1, 2) scale(2)"/><path transform="rotate(45)"/></svg>)svg"_s
+    };
+    const auto source{svg::parse(text)};
+    QVERIFY(source);
+    const QList<svg::TextEdit> moves{
+        svg::translate(text, source->elements.at(1), {3, -4.5}),
+        svg::translate(text, source->elements.at(2), {0.5, 0}),
+        svg::translate(text, source->elements.at(3), {10, 10}),
+    };
+    const QString moved{applied(text, moves)};
+    const QString expected{
+        uR"svg(<svg xmlns="http://www.w3.org/2000/svg"><rect transform="translate(3 -4.5)"/><circle transform="translate(1.5 2) scale(2)"/><path transform="translate(10 10) rotate(45)"/></svg>)svg"_s
+    };
+    QCOMPARE(moved, expected);
+
+    // Drawn moved: the copy's changes.
+    const auto sampled{svg::parse(sample)};
+    QVERIFY(sampled);
+    const QList<svg::TextEdit> shift{svg::translate(sample, sampled->elements.at(7), {5, 0})};
+    QSvgRenderer shifted{svg::drawn(sample, *sampled, {}, shift)};
+    const QString &circle{sampled->elements.at(7).id};
+    const QRectF placed{shifted.transformForElement(circle).mapRect(shifted.boundsOnElement(circle))};
+    QCOMPARE(placed.center(), QPointF(55, 50));
 }
 
 void TestSvg::clipsAsAMask()

@@ -6,8 +6,11 @@
 #include <QSvgRenderer>
 #include <QXmlStreamReader>
 
+#include <QtMath>
+
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <ranges>
 
 using namespace Qt::StringLiterals;
@@ -60,16 +63,22 @@ bool unrendered(QStringView name)
 // The attributes of the start tag at [start, end), from after its name.
 QList<Attribute> attributesIn(const QString &text, qint64 from, qint64 end)
 {
-    static const QRegularExpression attribute{uR"(\s([^\s=/>]+)\s*=\s*(["'])(.*?)\2)"_s, QRegularExpression::DotMatchesEverythingOption};
+    static const QRegularExpression attribute{
+        uR"(\s([^\s=/>]+)\s*=\s*(["'])(.*?)\2)"_s,
+        QRegularExpression::DotMatchesEverythingOption
+    };
     QList<Attribute> attributes;
     const QString tag{text.sliced(from, end - from)};
     for (auto matches{attribute.globalMatch(tag)}; matches.hasNext();) {
         const auto match{matches.next()};
-        attributes.emplace_back(Attribute{
-            .name = match.captured(1),
-            .start = from + match.capturedStart(3),
-            .end = from + match.capturedEnd(3),
-        });
+        attributes.emplace_back(
+            Attribute{
+                .name = match.captured(1),
+                .at = from + match.capturedStart(),
+                .start = from + match.capturedStart(3),
+                .end = from + match.capturedEnd(3),
+            }
+        );
     }
     return attributes;
 }
@@ -77,7 +86,9 @@ QList<Attribute> attributesIn(const QString &text, qint64 from, qint64 end)
 // `property`'s value in the declarations at [start, end) (a style attribute's, a sheet's): [start, end) of it.
 QList<std::pair<qint64, qint64>> declarations(const QString &text, qint64 start, qint64 end, const QString &property)
 {
-    const QRegularExpression declaration{u"(?:^|[;{\\s])%1\\s*:\\s*([^;}]*[^;}\\s])"_s.arg(QRegularExpression::escape(property))};
+    const QRegularExpression declaration{
+        u"(?:^|[;{\\s])%1\\s*:\\s*([^;}]*[^;}\\s])"_s.arg(QRegularExpression::escape(property))
+    };
     QList<std::pair<qint64, qint64>> found;
     const QString part{text.sliced(start, end - start)};
     for (auto matches{declaration.globalMatch(part)}; matches.hasNext();) {
@@ -158,6 +169,12 @@ bool hits(QSvgRenderer &renderer, const Element &element, QPointF point, qreal s
     });
 }
 
+// Where the line holding `position` starts (lastIndexOf() from -1 would search from the end).
+qint64 lineStartOf(const QString &text, qint64 position)
+{
+    return position <= 0 ? 0 : text.lastIndexOf(u'\n', position - 1) + 1;
+}
+
 QColor colorAt(const QString &text, std::pair<qint64, qint64> value)
 {
     return QColor::fromString(QStringView{text}.sliced(value.first, value.second - value.first).trimmed());
@@ -182,7 +199,7 @@ void ended(Reading &reading, const QXmlStreamReader &reader, const QString &text
         reading.styleStart = -1;
     }
     if (!reading.open.isEmpty()) {
-        reading.open.removeLast();
+        reading.source.elements[reading.open.takeLast()].close = reader.characterOffset();
     }
     if (reading.open.size() <= reading.hiddenFrom) {
         reading.hiddenFrom = -1;
@@ -203,6 +220,7 @@ void started(Reading &reading, const QXmlStreamReader &reader, const QString &te
         .start = start,
         .nameEnd = start + 1 + qualified.size(),
         .end = end,
+        .close = end,
         .flags = 0U,
         .parent = reading.open.isEmpty() ? -1 : reading.open.constLast(),
         .depth = depth,
@@ -260,13 +278,15 @@ std::expected<Source, QString> parse(const QString &text)
     return std::move(reading.source);
 }
 
-QByteArray drawn(const QString &text, const Source &source, const QList<qint32> &hidden)
+QByteArray drawn(const QString &text, const Source &source, const QList<qint32> &hidden, const QList<TextEdit> &changes)
 {
-    QList<TextEdit> inserted;
+    QList<TextEdit> inserted{changes};
     for (qint32 index{0}; index < source.elements.size(); ++index) {
         const Element &element{source.elements.at(index)};
         if ((element.flags & Element::OwnId) == 0U) {
-            inserted.emplace_back(TextEdit{.position = element.nameEnd, .count = 0, .text = u" id=\"%1\""_s.arg(element.id)});
+            inserted.emplace_back(
+                TextEdit{.position = element.nameEnd, .count = 0, .text = u" id=\"%1\""_s.arg(element.id)}
+            );
         }
         if (hidden.contains(index)) {
             inserted.emplace_back(setProperty(text, element, u"display"_s, u"none"_s));
@@ -348,6 +368,271 @@ TextEdit setProperty(const QString &text, const Element &element, const QString 
     return {.position = element.nameEnd, .count = 0, .text = u" %1=\"%2\""_s.arg(property, value)};
 }
 
+TextEdit remove(const QString &text, const Element &element)
+{
+    const auto [from, to]{block(text, element)};
+    return {.position = from, .count = to - from, .text = {}};
+}
+
+TextEdit translate(const QString &text, const Element &element, QPointF by)
+{
+    return transform(text, element, QTransform::fromTranslate(by.x(), by.y()));
+}
+
+QList<TextEdit> clearProperty(const QString &text, const Element &element, const QString &property)
+{
+    QList<TextEdit> edits;
+    if (const Attribute *const style{element.attribute(u"style"_s)}) {
+        const QRegularExpression declaration{u"(^|;)\\s*%1\\s*:[^;]*(;|$)"_s.arg(QRegularExpression::escape(property))};
+        const QString value{text.sliced(style->start, style->end - style->start)};
+        for (auto matches{declaration.globalMatch(value)}; matches.hasNext();) {
+            const auto match{matches.next()};
+            // The separator before it kept when one follows.
+            const qint64 from{match.capturedStart() + match.capturedLength(1)};
+            edits.emplace_back(
+                TextEdit{.position = style->start + from, .count = match.capturedEnd() - from, .text = {}}
+            );
+        }
+    }
+    if (const Attribute *const attribute{element.attribute(property)}) {
+        edits.emplace_back(
+            TextEdit{.position = attribute->at, .count = attribute->end + 1 - attribute->at, .text = {}}
+        );
+    }
+    return edits;
+}
+
+QString attributeValue(const QString &text, const Element &element, const QString &name)
+{
+    const Attribute *const attribute{element.attribute(name)};
+    return attribute == nullptr ? QString{} : text.sliced(attribute->start, attribute->end - attribute->start);
+}
+
+QList<TextEdit> setAttribute(const QString &text, const Element &element, const QString &name, const QString &value)
+{
+    const Attribute *const attribute{element.attribute(name)};
+    if (value.isEmpty()) {
+        if (attribute == nullptr) {
+            return {};
+        }
+        return {{.position = attribute->at, .count = attribute->end + 1 - attribute->at, .text = {}}};
+    }
+    if (attribute != nullptr) {
+        if (text.sliced(attribute->start, attribute->end - attribute->start) == escaped(value)) {
+            return {};
+        }
+        return {{.position = attribute->start, .count = attribute->end - attribute->start, .text = escaped(value)}};
+    }
+    return {{.position = element.nameEnd, .count = 0, .text = u" %1=\"%2\""_s.arg(name, escaped(value))}};
+}
+
+std::pair<qint64, qint64> block(const QString &text, const Element &element)
+{
+    const qint64 lineStart{lineStartOf(text, element.start)};
+    qint64 lineEnd{text.indexOf(u'\n', element.close)};
+    lineEnd = lineEnd < 0 ? text.size() : lineEnd + 1;
+    const auto blank{[](QStringView part) { return part.trimmed().isEmpty(); }};
+    if (blank(QStringView{text}.sliced(lineStart, element.start - lineStart)) &&
+        blank(QStringView{text}.sliced(element.close, lineEnd - element.close))) {
+        return {lineStart, lineEnd};
+    }
+    return {element.start, element.close};
+}
+
+QString indentOf(const QString &text, const Element &element)
+{
+    const qint64 lineStart{lineStartOf(text, element.start)};
+    const QStringView before{QStringView{text}.sliced(lineStart, element.start - lineStart)};
+    const auto spaces{std::ranges::find_if(before, [](QChar c) { return !c.isSpace(); })};
+    return before.first(spaces - before.begin()).toString();
+}
+
+TextEdit transform(const QString &text, const Element &element, const QTransform &by)
+{
+    static const QRegularExpression leading{uR"(^\s*(translate|matrix)\s*\(([^)]*)\))"_s};
+    const Attribute *const attribute{element.attribute(u"transform"_s)};
+    if (attribute == nullptr) {
+        return {.position = element.nameEnd, .count = 0, .text = u" transform=\"%1\""_s.arg(transformText(by))};
+    }
+    const QString value{text.sliced(attribute->start, attribute->end - attribute->start)};
+    const auto match{leading.match(value)};
+    if (match.hasMatch()) {
+        const QTransform merged{transformOf(match.captured()) * by};
+        return {
+            .position = attribute->start + match.capturedStart(),
+            .count = match.capturedLength(),
+            .text = transformText(merged)
+        };
+    }
+    return {.position = attribute->start, .count = 0, .text = transformText(by) + u' '};
+}
+
+QTransform transformOf(QStringView value)
+{
+    static const QRegularExpression item{uR"(([a-zA-Z]+)\s*\(([^)]*)\))"_s};
+    static const QRegularExpression separator{uR"([\s,]+)"_s};
+    QTransform total;
+    for (auto matches{item.globalMatchView(value)}; matches.hasNext();) {
+        const auto match{matches.next()};
+        QList<qreal> n;
+        for (const QString &part : match.captured(2).split(separator, Qt::SkipEmptyParts)) {
+            n.emplace_back(part.toDouble());
+        }
+        const auto at{[&n](qsizetype i, qreal fallback) { return i < n.size() ? n.at(i) : fallback; }};
+        const QString name{match.captured(1)};
+        QTransform one;
+        if (name == u"translate"_s) {
+            one = QTransform::fromTranslate(at(0, 0), at(1, 0));
+        } else if (name == u"scale"_s) {
+            one = QTransform::fromScale(at(0, 1), at(1, at(0, 1)));
+        } else if (name == u"rotate"_s) {
+            const QPointF center{at(1, 0), at(2, 0)};
+            one = QTransform::fromTranslate(-center.x(), -center.y()) * QTransform{}.rotate(at(0, 0)) *
+                  QTransform::fromTranslate(center.x(), center.y());
+        } else if (name == u"skewX"_s) {
+            one = QTransform{1, 0, std::tan(qDegreesToRadians(at(0, 0))), 1, 0, 0};
+        } else if (name == u"skewY"_s) {
+            one = QTransform{1, std::tan(qDegreesToRadians(at(0, 0))), 0, 1, 0, 0};
+        } else if (name == u"matrix"_s) {
+            one = QTransform{at(0, 1), at(1, 0), at(2, 0), at(3, 1), at(4, 0), at(5, 0)};
+        }
+        // Listed first, applied last.
+        total = one * total;
+    }
+    return total;
+}
+
+QString transformText(const QTransform &matrix)
+{
+    if (matrix.type() <= QTransform::TxTranslate) {
+        return u"translate(%1 %2)"_s.arg(number(matrix.dx()), number(matrix.dy()));
+    }
+    if (matrix.type() == QTransform::TxScale && qFuzzyIsNull(matrix.dx()) && qFuzzyIsNull(matrix.dy())) {
+        return u"scale(%1 %2)"_s.arg(number(matrix.m11(), 6), number(matrix.m22(), 6));
+    }
+    return u"matrix(%1 %2 %3 %4 %5 %6)"_s.arg(
+        number(matrix.m11(), 6),
+        number(matrix.m12(), 6),
+        number(matrix.m21(), 6),
+        number(matrix.m22(), 6),
+        number(matrix.dx()),
+        number(matrix.dy())
+    );
+}
+
+QString number(qreal value, qint32 decimals)
+{
+    const qreal scale{std::pow(10.0, decimals)};
+    const qreal rounded{std::round(value * scale) / scale};
+    // No "-0".
+    return QString::number(qFuzzyIsNull(rounded) ? 0.0 : rounded, 'g', 15);
+}
+
+QString escaped(QString value)
+{
+    return value.replace(u'&', u"&amp;"_s).replace(u'<', u"&lt;"_s).replace(u'"', u"&quot;"_s);
+}
+
+QString applied(QString text, QList<TextEdit> edits)
+{
+    // Back to front; at one position the last listed first, so they end up in their order.
+    QList<qsizetype> order(edits.size());
+    std::ranges::iota(order, 0);
+    std::ranges::sort(order, [&edits](qsizetype a, qsizetype b) {
+        const qint64 pa{edits.at(a).position};
+        const qint64 pb{edits.at(b).position};
+        return pa != pb ? pa > pb : a > b;
+    });
+    for (const qsizetype index : order) {
+        const TextEdit &edit{edits.at(index)};
+        text.replace(edit.position, edit.count, edit.text);
+    }
+    return text;
+}
+
+TextEdit difference(const QString &from, const QString &to)
+{
+    const qsizetype shorter{std::min(from.size(), to.size())};
+    const QStringView a{QStringView{from}.first(shorter)};
+    const QStringView b{QStringView{to}.first(shorter)};
+    const qsizetype head{std::ranges::mismatch(a, b).in1 - a.begin()};
+    qsizetype tail{0};
+    while (tail < shorter - head && from.at(from.size() - 1 - tail) == to.at(to.size() - 1 - tail)) {
+        ++tail;
+    }
+    return {.position = head, .count = from.size() - head - tail, .text = to.sliced(head, to.size() - head - tail)};
+}
+
+qint64 mapped(const QList<TextEdit> &edits, qint64 position)
+{
+    qint64 shift{0};
+    for (const TextEdit &edit : edits) {
+        if (edit.position + edit.count <= position && (edit.count > 0 || edit.position <= position)) {
+            shift += edit.text.size() - edit.count;
+        }
+    }
+    return position + shift;
+}
+
+qint32 elementStartingAt(const Source &source, qint64 position)
+{
+    const auto found{std::ranges::find(source.elements, position, &Element::start)};
+    return found == source.elements.end() ? -1 : static_cast<qint32>(found - source.elements.begin());
+}
+
+qint32 elementHolding(const Source &source, qint64 position)
+{
+    qint32 found{-1};
+    for (qint32 index{0}; index < source.elements.size(); ++index) {
+        const Element &element{source.elements.at(index)};
+        if (element.start > position) {
+            break;
+        }
+        if (element.selectable() && position < element.close) {
+            found = index;
+        }
+    }
+    return found;
+}
+
+QList<qint32> children(const Source &source, qint32 index)
+{
+    QList<qint32> found;
+    for (qint32 at{index + 1}; at < source.elements.size(); ++at) {
+        if (source.elements.at(at).parent == index) {
+            found.emplace_back(at);
+        }
+        if (index >= 0 && source.elements.at(at).start >= source.elements.at(index).close) {
+            break;
+        }
+    }
+    return found;
+}
+
+bool holds(const Source &source, qint32 ancestor, qint32 index)
+{
+    for (qint32 at{source.elements.at(index).parent}; at >= 0; at = source.elements.at(at).parent) {
+        if (at == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QList<qint32> outermost(const Source &source, QList<qint32> indices)
+{
+    std::ranges::sort(indices);
+    const auto repeated{std::ranges::unique(indices)};
+    indices.erase(repeated.begin(), repeated.end());
+    QList<qint32> kept;
+    for (const qint32 index : indices) {
+        if (std::ranges::none_of(indices, [&](qint32 other) { return holds(source, other, index); })) {
+            kept.emplace_back(index);
+        }
+    }
+    return kept;
+}
+
 QList<TextEdit> replaceColor(const QString &text, const Source &source, const QColor &from, const QString &to)
 {
     QList<TextEdit> edits;
@@ -377,6 +662,18 @@ QList<QColor> colors(const QString &text, const Source &source)
         }
     }
     return colors;
+}
+
+QList<qint32> elementsAt(QSvgRenderer &renderer, const Source &source, QPointF point, qreal scale)
+{
+    QList<qint32> found;
+    for (auto index{static_cast<qint32>(source.elements.size()) - 1}; index >= 0; --index) {
+        const Element &element{source.elements.at(index)};
+        if (element.selectable() && element.name != u"g" && hits(renderer, element, point, scale)) {
+            found.emplace_back(index);
+        }
+    }
+    return found;
 }
 
 qint32 elementAt(QSvgRenderer &renderer, const Source &source, QPointF point, qreal scale)
